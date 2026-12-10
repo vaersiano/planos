@@ -406,7 +406,7 @@
             </p>
 
             <div class="space-y-2">
-                <label class="text-xs font-semibold text-slate-400">Campos detectados en el KML:</label>
+                <label class="text-xs font-semibold text-slate-400">Campos detectados en el archivo:</label>
                 <select id="fieldSelect" class="w-full bg-slate-800 border border-slate-700 text-white rounded-xl p-2.5 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none">
                 </select>
             </div>
@@ -695,16 +695,29 @@
 
         // ---------- Label field selection ----------
 
+        // Lists every property key that has a non-empty value, plus 'name' when a feature has it
         function extractFeatureProperties(geojson) {
             const propertySet = new Set();
             if (geojson && geojson.features) {
                 geojson.features.forEach(f => {
-                    if (f.properties) {
-                        Object.keys(f.properties).forEach(key => propertySet.add(key));
-                    }
+                    if (!f.properties) return;
+                    Object.keys(f.properties).forEach(key => {
+                        const value = f.properties[key];
+                        if (value !== null && value !== undefined && String(value).trim() !== '') {
+                            propertySet.add(key);
+                        }
+                    });
                 });
             }
             return Array.from(propertySet);
+        }
+
+        // Returns the label text for a feature: the chosen field, falling back to 'name'
+        function getLabelText(feature, type) {
+            const props = feature.properties || {};
+            const chosen = selectedFields[type];
+            const value = (chosen && props[chosen]) || props.name || '';
+            return String(value).trim();
         }
 
         function showFieldModal(fields, type) {
@@ -727,10 +740,10 @@
             
             if (type === 'points') {
                 titleElem.textContent = 'Seleccionar Campo Identificador de Puntos';
-                descElem.textContent = 'Selecciona la columna/propiedad del KML que se utilizará como etiqueta para los puntos:';
+                descElem.textContent = 'Selecciona la columna/propiedad del archivo que se utilizará como etiqueta para los puntos:';
             } else {
                 titleElem.textContent = 'Seleccionar Campo Identificador de Contornos';
-                descElem.textContent = 'Selecciona la columna/propiedad del KML que se utilizará como etiqueta para los contornos:';
+                descElem.textContent = 'Selecciona la columna/propiedad del archivo que se utilizará como etiqueta para los contornos:';
             }
 
             document.getElementById('fieldModal').classList.remove('hidden');
@@ -739,7 +752,7 @@
         function confirmFieldSelection() {
             const select = document.getElementById('fieldSelect');
             const chosenField = select.value;
-            
+
             if (currentModalType) {
                 selectedFields[currentModalType] = chosenField;
                 setSelectedDisplay(currentModalType, chosenField);
@@ -894,11 +907,11 @@
                     onEachFeature: function(feature, layer) {
                         layer.on('click', handleFeatureClick);
 
-                        const name = feature.properties?.[selectedFields.contours] || feature.properties?.name || '';
+                        const name = getLabelText(feature, 'contours');
                         if (name) {
                             count++;
                             const isPermanent = !shouldCapTooltips || count <= 100;
-                            layer.bindTooltip(String(name), {
+                            layer.bindTooltip(name, {
                                 permanent: isPermanent,
                                 direction: 'right',
                                 offset: [10, 0],
@@ -949,11 +962,11 @@
                     onEachFeature: function(feature, layer) {
                         layer.on('click', handleFeatureClick);
 
-                        const name = feature.properties?.[selectedFields.points] || feature.properties?.name || '';
+                        const name = getLabelText(feature, 'points');
                         if (name) {
                             count++;
                             const isPermanent = !shouldCapTooltips || count <= 100;
-                            layer.bindTooltip(String(name), {
+                            layer.bindTooltip(name, {
                                 permanent: isPermanent,
                                 direction: 'right',
                                 offset: [8, 0],
@@ -1237,532 +1250,19 @@
                     </div>
                 `;
                 container.appendChild(card);
-        });
-    }
-
-    // Memory release helper to clear canvas and free GPU/RAM memory buffers
-    function clearRenderCanvas() {
-        const canvas = document.getElementById('pdfRenderCanvas');
-        if (canvas) {
-            const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            canvas.width = 1;
-            canvas.height = 1;
-        }
-    }
-
-    async function generatePDF() {
-        if (a3Frames.length === 0) return;
-
-        const progressModal = document.getElementById('progressModal');
-        const progressBar = document.getElementById('progressBar');
-        const progressStatus = document.getElementById('progressStatus');
-        
-        const exportMode = document.getElementById('exportModeSelect').value; // 'unified' or 'individual'
-        const dpiSetting = parseInt(document.getElementById('dpiSelect').value); // 300, 200, 150
-        const imgFormat = document.getElementById('imgFormatSelect').value; // 'image/jpeg' or 'image/png'
-
-        progressModal.classList.remove('hidden');
-
-        try {
-            const { PDFDocument } = PDFLib;
-
-            if (exportMode === 'unified') {
-                // Single unified PDF using pdf-lib for memory-isolated page addition
-                const mergedPdf = await PDFDocument.create();
-
-                for (let i = 0; i < a3Frames.length; i++) {
-                    const frame = a3Frames[i];
-                    progressStatus.textContent = `Procesando plano A3 (${i + 1} de ${a3Frames.length})... Liberando memoria...`;
-                    progressBar.style.width = `${((i + 1) / a3Frames.length) * 100}%`;
-
-                    // Render individual frame to canvas
-                    const canvasDataUrl = await renderA3FrameToCanvas(frame, i + 1, a3Frames.length, dpiSetting, imgFormat);
-
-                    // Convert Data URL to ArrayBuffer for PDF embedding
-                    const imageBytes = await fetch(canvasDataUrl).then(res => res.arrayBuffer());
-
-                    const isLandscape = frame.orientation === 'horizontal';
-                    // Standard A3 dimensions in PDF points (72 points per inch)
-                    // Horizontal A3: 420mm x 297mm -> 1190.55 x 841.89 points
-                    const pdfWidth = isLandscape ? 1190.55 : 841.89;
-                    const pdfHeight = isLandscape ? 841.89 : 1190.55;
-
-                    const page = mergedPdf.addPage([pdfWidth, pdfHeight]);
-
-                    let pdfImage;
-                    if (imgFormat === 'image/jpeg') {
-                        pdfImage = await mergedPdf.embedJpg(imageBytes);
-                    } else {
-                        pdfImage = await mergedPdf.embedPng(imageBytes);
-                    }
-
-                    page.drawImage(pdfImage, {
-                        x: 0,
-                        y: 0,
-                        width: pdfWidth,
-                        height: pdfHeight
-                    });
-
-                    // CRITICAL MEMORY FLUSH: Clear canvas, deselect buffers and force browser GC pause
-                    clearRenderCanvas();
-                    await new Promise(resolve => setTimeout(resolve, 150));
-                }
-
-                progressStatus.textContent = "Unificando páginas y descargando PDF final...";
-                const pdfBytes = await mergedPdf.save();
-
-                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-                const link = document.createElement('a');
-                link.href = URL.createObjectURL(blob);
-                link.download = `Cartografia_Planos_A3_${new Date().toISOString().slice(0, 10)}.pdf`;
-                link.click();
-                URL.revokeObjectURL(link.href);
-
-            } else {
-                // Individual PDF generation per zone
-                for (let i = 0; i < a3Frames.length; i++) {
-                    const frame = a3Frames[i];
-                    progressStatus.textContent = `Generando PDF individual para Zona ${i + 1} de ${a3Frames.length}...`;
-                    progressBar.style.width = `${((i + 1) / a3Frames.length) * 100}%`;
-
-                    const singlePdf = await PDFDocument.create();
-                    const canvasDataUrl = await renderA3FrameToCanvas(frame, i + 1, a3Frames.length, dpiSetting, imgFormat);
-                    const imageBytes = await fetch(canvasDataUrl).then(res => res.arrayBuffer());
-
-                    const isLandscape = frame.orientation === 'horizontal';
-                    const pdfWidth = isLandscape ? 1190.55 : 841.89;
-                    const pdfHeight = isLandscape ? 841.89 : 1190.55;
-
-                    const page = singlePdf.addPage([pdfWidth, pdfHeight]);
-
-                    let pdfImage;
-                    if (imgFormat === 'image/jpeg') {
-                        pdfImage = await singlePdf.embedJpg(imageBytes);
-                    } else {
-                        pdfImage = await singlePdf.embedPng(imageBytes);
-                    }
-
-                    page.drawImage(pdfImage, {
-                        x: 0,
-                        y: 0,
-                        width: pdfWidth,
-                        height: pdfHeight
-                    });
-
-                    const pdfBytes = await singlePdf.save();
-                    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-                    const link = document.createElement('a');
-                    link.href = URL.createObjectURL(blob);
-                    link.download = `Plano_A3_Zona_${i + 1}_${new Date().toISOString().slice(0, 10)}.pdf`;
-                    link.click();
-                    URL.revokeObjectURL(link.href);
-
-                    // Flush memory between files
-                    clearRenderCanvas();
-                    await new Promise(resolve => setTimeout(resolve, 200));
-                }
-            }
-
-        } catch (err) {
-            console.error('Error al generar PDF:', err);
-            alert('Ocurrió un error al generar el PDF. Prueba a seleccionar 200 DPI o formato JPEG en las Opciones de Memoria.');
-        } finally {
-            clearRenderCanvas();
-            setTimeout(() => {
-                progressModal.classList.add('hidden');
-            }, 500);
-        }
-    }
-
-    async function renderA3FrameToCanvas(frame, pageIndex, totalPages, dpi = 200, format = 'image/jpeg') {
-        const canvas = document.getElementById('pdfRenderCanvas');
-        const ctx = canvas.getContext('2d');
-
-        const isLandscape = frame.orientation === 'horizontal';
-        
-        // Calculate canvas dimensions dynamically based on target DPI
-        // Standard A3: 420mm x 297mm (16.535 x 11.693 inches)
-        const widthInches = isLandscape ? 16.535 : 11.693;
-        const heightInches = isLandscape ? 11.693 : 16.535;
-
-        const canvasWidth = Math.round(widthInches * dpi);
-        const canvasHeight = Math.round(heightInches * dpi);
-
-        canvas.width = canvasWidth;
-        canvas.height = canvasHeight;
-
-        const bounds = calculateA3Bounds(frame.center, frame.widthMeters, frame.orientation);
-
-        function mercY(lat) {
-            return Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI / 360)));
-        }
-
-        const yMin = mercY(bounds.getSouth());
-        const yMax = mercY(bounds.getNorth());
-        const xMin = bounds.getWest();
-        const xMax = bounds.getEast();
-
-        function latLngToCanvasPx(lat, lng) {
-            const x = ((lng - xMin) / (xMax - xMin)) * canvasWidth;
-            const y = canvasHeight - ((mercY(lat) - yMin) / (yMax - yMin)) * canvasHeight;
-            return { x, y };
-        }
-
-        // Scale factor for fonts & line widths relative to standard 300 DPI baseline
-        const dpiScale = dpi / 300;
-
-        // 1. Render Satellite / Esri Street Tiles
-        await loadAndDrawBaseTiles(ctx, bounds, canvasWidth, canvasHeight);
-
-        // 2. Render Contours (Polygons)
-        if (geoData.contours && geoData.contours.features) {
-            ctx.lineWidth = Math.max(2, Math.round(5 * dpiScale));
-            ctx.strokeStyle = '#facc15';
-            ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
-
-            geoData.contours.features.forEach(feature => {
-                const geom = feature.geometry;
-                if (!geom) return;
-
-                const renderPolygonCoords = (ring) => {
-                    ctx.beginPath();
-                    ring.forEach((pt, idx) => {
-                        const px = latLngToCanvasPx(pt[1], pt[0]);
-                        if (idx === 0) ctx.moveTo(px.x, px.y);
-                        else ctx.lineTo(px.x, px.y);
-                    });
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.stroke();
-                };
-
-                if (geom.type === 'Polygon') {
-                    geom.coordinates.forEach(ring => renderPolygonCoords(ring));
-                } else if (geom.type === 'MultiPolygon') {
-                    geom.coordinates.forEach(poly => poly.forEach(ring => renderPolygonCoords(ring)));
-                }
             });
         }
 
-        // 3. Render Itinerary (Lines)
-        if (geoData.itinerary && geoData.itinerary.features) {
-            ctx.lineWidth = Math.max(3, Math.round(10 * dpiScale));
-            ctx.strokeStyle = '#06b6d4';
-            ctx.setLineDash([Math.round(20 * dpiScale), Math.round(14 * dpiScale)]);
-
-            geoData.itinerary.features.forEach(feature => {
-                const geom = feature.geometry;
-                if (!geom) return;
-
-                const renderLineCoords = (coords) => {
-                    ctx.beginPath();
-                    coords.forEach((pt, idx) => {
-                        const px = latLngToCanvasPx(pt[1], pt[0]);
-                        if (idx === 0) ctx.moveTo(px.x, px.y);
-                        else ctx.lineTo(px.x, px.y);
-                    });
-                    ctx.stroke();
-                };
-
-                if (geom.type === 'LineString') {
-                    renderLineCoords(geom.coordinates);
-                } else if (geom.type === 'MultiLineString') {
-                    geom.coordinates.forEach(line => renderLineCoords(line));
-                }
-            });
-            ctx.setLineDash([]);
-        }
-
-        // 4. Render Points
-        const pointsToLabel = [];
-        if (geoData.points && geoData.points.features) {
-            geoData.points.features.forEach(feature => {
-                const geom = feature.geometry;
-                if (!geom || geom.type !== 'Point') return;
-
-                const px = latLngToCanvasPx(geom.coordinates[1], geom.coordinates[0]);
-                
-                if (px.x >= 0 && px.x <= canvasWidth && px.y >= 0 && px.y <= canvasHeight) {
-                    ctx.beginPath();
-                    ctx.arc(px.x, px.y, Math.round(20 * dpiScale), 0, Math.PI * 2);
-                    ctx.fillStyle = 'rgba(244, 63, 94, 0.4)';
-                    ctx.fill();
-
-                    ctx.beginPath();
-                    ctx.arc(px.x, px.y, Math.round(14 * dpiScale), 0, Math.PI * 2);
-                    ctx.fillStyle = '#f43f5e';
-                    ctx.lineWidth = Math.max(2, Math.round(4 * dpiScale));
-                    ctx.strokeStyle = '#ffffff';
-                    ctx.fill();
-                    ctx.stroke();
-
-                    const labelText = feature.properties?.[selectedFields.points] || feature.properties?.name || '';
-                    if (labelText) {
-                        pointsToLabel.push({ x: px.x, y: px.y, text: String(labelText), type: 'point' });
-                    }
-                }
-            });
-        }
-
-        // Add Contours Labels
-        if (geoData.contours && geoData.contours.features) {
-            geoData.contours.features.forEach(feature => {
-                const geom = feature.geometry;
-                if (!geom) return;
-
-                let centerCoord = null;
-                if (geom.type === 'Polygon' && geom.coordinates[0]) {
-                    centerCoord = getPolygonCentroid(geom.coordinates[0]);
-                } else if (geom.type === 'MultiPolygon' && geom.coordinates && geom.coordinates[0] && geom.coordinates[0][0]) {
-                    centerCoord = getPolygonCentroid(geom.coordinates[0][0]);
-                }
-
-                if (centerCoord) {
-                    const px = latLngToCanvasPx(centerCoord[1], centerCoord[0]);
-                    if (px.x >= 0 && px.x <= canvasWidth && px.y >= 0 && px.y <= canvasHeight) {
-                        const labelText = feature.properties?.[selectedFields.contours] || feature.properties?.name || '';
-                        if (labelText) {
-                            pointsToLabel.push({ x: px.x, y: px.y, text: String(labelText), type: 'contour' });
-                        }
-                    }
-                }
-            });
-        }
-
-        // 5. Label Collision Avoidance Algorithm
-        renderLabelsNoCollision(ctx, pointsToLabel, canvasWidth, canvasHeight, dpiScale);
-
-        // 6. Draw Cartographic North Arrow Compass
-        drawCompassRose(ctx, canvasWidth - Math.round(180 * dpiScale), Math.round(180 * dpiScale), Math.round(110 * dpiScale));
-
-        // 7. Draw Scale Indicator
-        drawCartographicScale(ctx, canvasWidth, canvasHeight, frame.widthMeters, frame.orientation, dpiScale);
-
-        // 8. Draw Corporate Logo at Bottom Left Corner
-        drawCorporateLogo(ctx, canvasWidth, canvasHeight, dpiScale);
-
-        // 9. Draw Title Banner
-        drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame, dpiScale);
-
-        // Quality setting 0.85 for JPEG provides crystal clear vector/map detail with ~92% lower RAM footprint
-        return canvas.toDataURL(format, format === 'image/jpeg' ? 0.85 : undefined);
-    }
-
-    function renderLabelsNoCollision(ctx, labels, canvasWidth, canvasHeight, dpiScale = 1.0) {
-        const fontSize = Math.round(32 * dpiScale);
-        ctx.font = `bold ${fontSize}px ${labelStyle.fontFamily}`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-
-        const placedBoxes = [];
-
-        labels.forEach(item => {
-            const text = item.text;
-            const metrics = ctx.measureText(text);
-            const textWidth = metrics.width;
-            const textHeight = Math.round(44 * dpiScale);
-            const offsetDist = Math.round(30 * dpiScale);
-
-            const candidateOffsets = [
-                { dx: offsetDist, dy: 0 },
-                { dx: offsetDist, dy: -Math.round(25 * dpiScale) },
-                { dx: offsetDist, dy: Math.round(25 * dpiScale) },
-                { dx: -textWidth - offsetDist, dy: 0 },
-                { dx: -textWidth - offsetDist, dy: -Math.round(25 * dpiScale) },
-                { dx: -textWidth - offsetDist, dy: Math.round(25 * dpiScale) }
-            ];
-
-            let bestOffset = null;
-
-            for (let offset of candidateOffsets) {
-                const box = {
-                    x: item.x + offset.dx - Math.round(8 * dpiScale),
-                    y: item.y + offset.dy - textHeight / 2,
-                    w: textWidth + Math.round(16 * dpiScale),
-                    h: textHeight
-                };
-
-                const hasCollision = placedBoxes.some(b => 
-                    !(box.x + box.w < b.x || box.x > b.x + b.w || box.y + box.h < b.y || box.y > b.y + b.h)
-                );
-
-                if (!hasCollision && box.x > 10 && box.x + box.w < canvasWidth - 10 && box.y > 10 && box.y + box.h < canvasHeight - 10) {
-                    bestOffset = offset;
-                    placedBoxes.push(box);
-                    break;
-                }
+        // Memory release helper to clear canvas and free GPU/RAM memory buffers
+        function clearRenderCanvas() {
+            const canvas = document.getElementById('pdfRenderCanvas');
+            if (canvas) {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                canvas.width = 1;
+                canvas.height = 1;
             }
-
-            if (!bestOffset) {
-                bestOffset = candidateOffsets[0];
-            }
-
-            const labelX = item.x + bestOffset.dx;
-            const labelY = item.y + bestOffset.dy;
-
-            // Callout leader line
-            ctx.beginPath();
-            ctx.moveTo(item.x, item.y);
-            ctx.lineTo(labelX > item.x ? labelX - 6 * dpiScale : labelX + textWidth + 6 * dpiScale, labelY);
-            ctx.strokeStyle = labelStyle.textColor;
-            ctx.lineWidth = Math.max(2, Math.round(3 * dpiScale));
-            ctx.stroke();
-
-            // Custom dynamic background fill
-            ctx.fillStyle = hexToRgba(labelStyle.bgColor, labelStyle.bgOpacity);
-            ctx.lineWidth = Math.max(2, Math.round(3 * dpiScale));
-            ctx.strokeStyle = labelStyle.textColor;
-            
-            ctx.beginPath();
-            const paddingX = Math.round(10 * dpiScale);
-            const borderRadius = Math.round(8 * dpiScale);
-            if (typeof ctx.roundRect === 'function') {
-                ctx.roundRect(labelX - paddingX, labelY - textHeight / 2, textWidth + paddingX * 2, textHeight, borderRadius);
-            } else {
-                ctx.rect(labelX - paddingX, labelY - textHeight / 2, textWidth + paddingX * 2, textHeight);
-            }
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = labelStyle.textColor;
-            ctx.fillText(text, labelX, labelY);
-        });
-    }
-
-    function drawCorporateLogo(ctx, canvasWidth, canvasHeight, dpiScale = 1.0) {
-        const marginX = Math.round(90 * dpiScale);
-        const marginY = Math.round(90 * dpiScale);
-        const logoContainerWidth = Math.round(420 * dpiScale);
-        const logoContainerHeight = Math.round(150 * dpiScale);
-
-        const x = marginX;
-        const y = canvasHeight - marginY - logoContainerHeight;
-
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = Math.max(2, Math.round(4 * dpiScale));
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(x, y, logoContainerWidth, logoContainerHeight, Math.round(16 * dpiScale));
-        } else {
-            ctx.rect(x, y, logoContainerWidth, logoContainerHeight);
         }
-        ctx.fill();
-        ctx.stroke();
-
-        if (corporateLogoImage) {
-            const maxImgW = logoContainerWidth - Math.round(40 * dpiScale);
-            const maxImgH = logoContainerHeight - Math.round(30 * dpiScale);
-
-            let imgW = corporateLogoImage.width;
-            let imgH = corporateLogoImage.height;
-
-            const ratio = Math.min(maxImgW / imgW, maxImgH / imgH);
-            imgW = imgW * ratio;
-            imgH = imgH * ratio;
-
-            const drawX = x + (logoContainerWidth - imgW) / 2;
-            const drawY = y + (logoContainerHeight - imgH) / 2;
-
-            ctx.drawImage(corporateLogoImage, drawX, drawY, imgW, imgH);
-        } else {
-            ctx.font = `bold ${Math.round(28 * dpiScale)}px ${labelStyle.fontFamily}`;
-            ctx.fillStyle = '#ffffff';
-            ctx.textAlign = 'center';
-            ctx.fillText('GEO-A3 CARTOGRAFÍA', x + logoContainerWidth / 2, y + Math.round(65 * dpiScale));
-
-            ctx.font = `${Math.round(18 * dpiScale)}px ${labelStyle.fontFamily}`;
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillText('DOCUMENTO OFICIAL', x + logoContainerWidth / 2, y + Math.round(105 * dpiScale));
-        }
-    }
-
-    function drawCartographicScale(ctx, canvasWidth, canvasHeight, frameWidthMeters, orientation, dpiScale = 1.0) {
-        const marginX = Math.round(100 * dpiScale);
-        const marginY = Math.round(100 * dpiScale);
-        const boxWidth = Math.round(560 * dpiScale);
-        const boxHeight = Math.round(140 * dpiScale);
-
-        const x = canvasWidth - marginX - boxWidth;
-        const y = canvasHeight - marginY - boxHeight;
-
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(2, Math.round(4 * dpiScale));
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(x, y, boxWidth, boxHeight, Math.round(16 * dpiScale));
-        } else {
-            ctx.rect(x, y, boxWidth, boxHeight);
-        }
-        ctx.fill();
-        ctx.stroke();
-
-        const physicalPaperWidthMeters = orientation === 'horizontal' ? 0.420 : 0.297;
-        const realWidthMetersInFrame = orientation === 'horizontal' ? frameWidthMeters : (frameWidthMeters / (420 / 297));
-        
-        const scaleDenominator = Math.round(realWidthMetersInFrame / physicalPaperWidthMeters);
-
-        ctx.font = `bold ${Math.round(28 * dpiScale)}px Inter, sans-serif`;
-        ctx.fillStyle = '#ffffff';
-        ctx.textAlign = 'center';
-        ctx.fillText(`ESCALA  1 : ${scaleDenominator.toLocaleString('es-ES')}`, x + boxWidth / 2, y + Math.round(42 * dpiScale));
-
-        const scaleBarPx = Math.round(380 * dpiScale);
-        const startX = x + (boxWidth - scaleBarPx) / 2;
-        const barY = y + Math.round(90 * dpiScale);
-
-        const barMeters = realWidthMetersInFrame * (scaleBarPx / canvasWidth);
-        const roundedMeters = Math.round(barMeters);
-
-        ctx.lineWidth = Math.max(3, Math.round(8 * dpiScale));
-        ctx.strokeStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.moveTo(startX, barY);
-        ctx.lineTo(startX + scaleBarPx, barY);
-        ctx.stroke();
-
-        ctx.lineWidth = Math.max(2, Math.round(5 * dpiScale));
-        ctx.beginPath();
-        ctx.moveTo(startX, barY - 14 * dpiScale); ctx.lineTo(startX, barY + 14 * dpiScale);
-        ctx.moveTo(startX + scaleBarPx / 2, barY - 14 * dpiScale); ctx.lineTo(startX + scaleBarPx / 2, barY + 14 * dpiScale);
-        ctx.moveTo(startX + scaleBarPx, barY - 14 * dpiScale); ctx.lineTo(startX + scaleBarPx, barY + 14 * dpiScale);
-        ctx.stroke();
-
-        ctx.font = `bold ${Math.round(22 * dpiScale)}px Inter, sans-serif`;
-        ctx.fillText('0', startX, barY - 22 * dpiScale);
-        ctx.fillText(`${Math.round(roundedMeters / 2)}m`, startX + scaleBarPx / 2, barY - 22 * dpiScale);
-        ctx.fillText(`${roundedMeters}m`, startX + scaleBarPx, barY - 22 * dpiScale);
-    }
-
-    function drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame, dpiScale = 1.0) {
-        const margin = Math.round(70 * dpiScale);
-        const titleWidth = Math.round(1200 * dpiScale);
-        const titleHeight = Math.round(120 * dpiScale);
-
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = Math.max(3, Math.round(5 * dpiScale));
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-            ctx.roundRect(margin, margin, titleWidth, titleHeight, Math.round(16 * dpiScale));
-        } else {
-            ctx.rect(margin, margin, titleWidth, titleHeight);
-        }
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `bold ${Math.round(36 * dpiScale)}px Inter, sans-serif`;
-        ctx.textAlign = 'left';
-        ctx.fillText(`PLANO CARTOGRÁFICO DE AMPLIACIÓN A3`, margin + Math.round(35 * dpiScale), margin + Math.round(50 * dpiScale));
-
-        const baseName = currentBaseLayer === 'esri_street' ? 'Callejero ESRI' : 'Ortofoto Satélite ESRI';
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = `${Math.round(26 * dpiScale)}px Inter, sans-serif`;
-        ctx.fillText(`Hoja ${pageIndex} de ${totalPages}  |  Capas: ${baseName}  |  Orientación: ${frame.orientation.toUpperCase()}`, margin + Math.round(35 * dpiScale), margin + Math.round(92 * dpiScale));
-    }
 
         async function generatePDF() {
             if (a3Frames.length === 0) return;
@@ -1770,57 +1270,137 @@
             const progressModal = document.getElementById('progressModal');
             const progressBar = document.getElementById('progressBar');
             const progressStatus = document.getElementById('progressStatus');
-            
+
+            const exportMode = document.getElementById('exportModeSelect').value; // 'unified' or 'individual'
+            const dpiSetting = parseInt(document.getElementById('dpiSelect').value); // 300, 200, 150
+            const imgFormat = document.getElementById('imgFormatSelect').value; // 'image/jpeg' or 'image/png'
+
             progressModal.classList.remove('hidden');
 
             try {
-                const { jsPDF } = window.jspdf;
-                let pdf = null;
+                const { PDFDocument } = PDFLib;
 
-                for (let i = 0; i < a3Frames.length; i++) {
-                    const frame = a3Frames[i];
-                    progressStatus.textContent = `Procesando plano A3 (${i + 1} de ${a3Frames.length}) a máxima resolución...`;
-                    progressBar.style.width = `${((i + 1) / a3Frames.length) * 100}%`;
+                if (exportMode === 'unified') {
+                    // Single unified PDF using pdf-lib for memory-isolated page addition
+                    const mergedPdf = await PDFDocument.create();
 
-                    const isLandscape = frame.orientation === 'horizontal';
-                    const pdfOrientation = isLandscape ? 'l' : 'p';
+                    for (let i = 0; i < a3Frames.length; i++) {
+                        const frame = a3Frames[i];
+                        progressStatus.textContent = `Procesando plano A3 (${i + 1} de ${a3Frames.length})... Liberando memoria...`;
+                        progressBar.style.width = `${((i + 1) / a3Frames.length) * 100}%`;
 
-                    if (i === 0) {
-                        pdf = new jsPDF({
-                            orientation: pdfOrientation,
-                            unit: 'mm',
-                            format: 'a3'
+                        // Render individual frame to canvas
+                        const canvasDataUrl = await renderA3FrameToCanvas(frame, i + 1, a3Frames.length, dpiSetting, imgFormat);
+
+                        // Convert Data URL to ArrayBuffer for PDF embedding
+                        const imageBytes = await fetch(canvasDataUrl).then(res => res.arrayBuffer());
+
+                        const isLandscape = frame.orientation === 'horizontal';
+                        // Standard A3 dimensions in PDF points (72 points per inch)
+                        // Horizontal A3: 420mm x 297mm -> 1190.55 x 841.89 points
+                        const pdfWidth = isLandscape ? 1190.55 : 841.89;
+                        const pdfHeight = isLandscape ? 841.89 : 1190.55;
+
+                        const page = mergedPdf.addPage([pdfWidth, pdfHeight]);
+
+                        let pdfImage;
+                        if (imgFormat === 'image/jpeg') {
+                            pdfImage = await mergedPdf.embedJpg(imageBytes);
+                        } else {
+                            pdfImage = await mergedPdf.embedPng(imageBytes);
+                        }
+
+                        page.drawImage(pdfImage, {
+                            x: 0,
+                            y: 0,
+                            width: pdfWidth,
+                            height: pdfHeight
                         });
-                    } else {
-                        pdf.addPage('a3', pdfOrientation);
+
+                        // CRITICAL MEMORY FLUSH: Clear canvas, deselect buffers and force browser GC pause
+                        clearRenderCanvas();
+                        await new Promise(resolve => setTimeout(resolve, 150));
                     }
 
-                    const canvasDataUrl = await renderA3FrameToCanvas(frame, i + 1, a3Frames.length);
+                    progressStatus.textContent = "Unificando páginas y descargando PDF final...";
+                    const pdfBytes = await mergedPdf.save();
 
-                    const pdfWidth = isLandscape ? 420 : 297;
-                    const pdfHeight = isLandscape ? 297 : 420;
+                    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = `Cartografia_Planos_A3_${new Date().toISOString().slice(0, 10)}.pdf`;
+                    link.click();
+                    URL.revokeObjectURL(link.href);
 
-                    pdf.addImage(canvasDataUrl, 'PNG', 0, 0, pdfWidth, pdfHeight);
+                } else {
+                    // Individual PDF generation per zone
+                    for (let i = 0; i < a3Frames.length; i++) {
+                        const frame = a3Frames[i];
+                        progressStatus.textContent = `Generando PDF individual para Zona ${i + 1} de ${a3Frames.length}...`;
+                        progressBar.style.width = `${((i + 1) / a3Frames.length) * 100}%`;
+
+                        const singlePdf = await PDFDocument.create();
+                        const canvasDataUrl = await renderA3FrameToCanvas(frame, i + 1, a3Frames.length, dpiSetting, imgFormat);
+                        const imageBytes = await fetch(canvasDataUrl).then(res => res.arrayBuffer());
+
+                        const isLandscape = frame.orientation === 'horizontal';
+                        const pdfWidth = isLandscape ? 1190.55 : 841.89;
+                        const pdfHeight = isLandscape ? 841.89 : 1190.55;
+
+                        const page = singlePdf.addPage([pdfWidth, pdfHeight]);
+
+                        let pdfImage;
+                        if (imgFormat === 'image/jpeg') {
+                            pdfImage = await singlePdf.embedJpg(imageBytes);
+                        } else {
+                            pdfImage = await singlePdf.embedPng(imageBytes);
+                        }
+
+                        page.drawImage(pdfImage, {
+                            x: 0,
+                            y: 0,
+                            width: pdfWidth,
+                            height: pdfHeight
+                        });
+
+                        const pdfBytes = await singlePdf.save();
+                        const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(blob);
+                        link.download = `Plano_A3_Zona_${i + 1}_${new Date().toISOString().slice(0, 10)}.pdf`;
+                        link.click();
+                        URL.revokeObjectURL(link.href);
+
+                        // Flush memory between files
+                        clearRenderCanvas();
+                        await new Promise(resolve => setTimeout(resolve, 200));
+                    }
                 }
 
-                pdf.save(`Cartografia_Planos_A3_${new Date().toISOString().slice(0, 10)}.pdf`);
             } catch (err) {
                 console.error('Error al generar PDF:', err);
-                alert('Ocurrió un error inesperado al generar el PDF.');
+                alert('Ocurrió un error al generar el PDF. Prueba a seleccionar 200 DPI o formato JPEG en las Opciones de Memoria.');
             } finally {
+                clearRenderCanvas();
                 setTimeout(() => {
                     progressModal.classList.add('hidden');
                 }, 500);
             }
         }
 
-        async function renderA3FrameToCanvas(frame, pageIndex, totalPages) {
+        async function renderA3FrameToCanvas(frame, pageIndex, totalPages, dpi = 200, format = 'image/jpeg') {
             const canvas = document.getElementById('pdfRenderCanvas');
             const ctx = canvas.getContext('2d');
 
             const isLandscape = frame.orientation === 'horizontal';
-            const canvasWidth = isLandscape ? 4961 : 3508; 
-            const canvasHeight = isLandscape ? 3508 : 4961;
+
+            // Calculate canvas dimensions dynamically based on target DPI
+            // Standard A3: 420mm x 297mm (16.535 x 11.693 inches)
+            const widthInches = isLandscape ? 16.535 : 11.693;
+            const heightInches = isLandscape ? 11.693 : 16.535;
+
+            const canvasWidth = Math.round(widthInches * dpi);
+            const canvasHeight = Math.round(heightInches * dpi);
 
             canvas.width = canvasWidth;
             canvas.height = canvasHeight;
@@ -1842,12 +1422,15 @@
                 return { x, y };
             }
 
+            // Scale factor for fonts & line widths relative to standard 300 DPI baseline
+            const dpiScale = dpi / 300;
+
             // 1. Render Satellite / Esri Street Tiles
             await loadAndDrawBaseTiles(ctx, bounds, canvasWidth, canvasHeight);
 
             // 2. Render Contours (Polygons)
             if (geoData.contours && geoData.contours.features) {
-                ctx.lineWidth = 5;
+                ctx.lineWidth = Math.max(2, Math.round(5 * dpiScale));
                 ctx.strokeStyle = '#facc15';
                 ctx.fillStyle = 'rgba(250, 204, 21, 0.18)';
 
@@ -1877,9 +1460,9 @@
 
             // 3. Render Itinerary (Lines)
             if (geoData.itinerary && geoData.itinerary.features) {
-                ctx.lineWidth = 10;
+                ctx.lineWidth = Math.max(3, Math.round(10 * dpiScale));
                 ctx.strokeStyle = '#06b6d4';
-                ctx.setLineDash([20, 14]);
+                ctx.setLineDash([Math.round(20 * dpiScale), Math.round(14 * dpiScale)]);
 
                 geoData.itinerary.features.forEach(feature => {
                     const geom = feature.geometry;
@@ -1912,24 +1495,24 @@
                     if (!geom || geom.type !== 'Point') return;
 
                     const px = latLngToCanvasPx(geom.coordinates[1], geom.coordinates[0]);
-                    
+
                     if (px.x >= 0 && px.x <= canvasWidth && px.y >= 0 && px.y <= canvasHeight) {
                         ctx.beginPath();
-                        ctx.arc(px.x, px.y, 20, 0, Math.PI * 2);
+                        ctx.arc(px.x, px.y, Math.round(20 * dpiScale), 0, Math.PI * 2);
                         ctx.fillStyle = 'rgba(244, 63, 94, 0.4)';
                         ctx.fill();
 
                         ctx.beginPath();
-                        ctx.arc(px.x, px.y, 14, 0, Math.PI * 2);
+                        ctx.arc(px.x, px.y, Math.round(14 * dpiScale), 0, Math.PI * 2);
                         ctx.fillStyle = '#f43f5e';
-                        ctx.lineWidth = 4;
+                        ctx.lineWidth = Math.max(2, Math.round(4 * dpiScale));
                         ctx.strokeStyle = '#ffffff';
                         ctx.fill();
                         ctx.stroke();
 
-                        const labelText = feature.properties?.[selectedFields.points] || feature.properties?.name || '';
+                        const labelText = getLabelText(feature, 'points');
                         if (labelText) {
-                            pointsToLabel.push({ x: px.x, y: px.y, text: String(labelText), type: 'point' });
+                            pointsToLabel.push({ x: px.x, y: px.y, text: labelText, type: 'point' });
                         }
                     }
                 });
@@ -1951,9 +1534,9 @@
                     if (centerCoord) {
                         const px = latLngToCanvasPx(centerCoord[1], centerCoord[0]);
                         if (px.x >= 0 && px.x <= canvasWidth && px.y >= 0 && px.y <= canvasHeight) {
-                            const labelText = feature.properties?.[selectedFields.contours] || feature.properties?.name || '';
+                            const labelText = getLabelText(feature, 'contours');
                             if (labelText) {
-                                pointsToLabel.push({ x: px.x, y: px.y, text: String(labelText), type: 'contour' });
+                                pointsToLabel.push({ x: px.x, y: px.y, text: labelText, type: 'contour' });
                             }
                         }
                     }
@@ -1961,27 +1544,244 @@
             }
 
             // 5. Label Collision Avoidance Algorithm
-            renderLabelsNoCollision(ctx, pointsToLabel, canvasWidth, canvasHeight);
+            renderLabelsNoCollision(ctx, pointsToLabel, canvasWidth, canvasHeight, dpiScale);
 
             // 6. Draw Cartographic North Arrow Compass
-            drawCompassRose(ctx, canvasWidth - 180, 180, 110);
+            drawCompassRose(ctx, canvasWidth - Math.round(180 * dpiScale), Math.round(180 * dpiScale), Math.round(110 * dpiScale));
 
             // 7. Draw Scale Indicator
-            drawCartographicScale(ctx, canvasWidth, canvasHeight, frame.widthMeters, frame.orientation);
+            drawCartographicScale(ctx, canvasWidth, canvasHeight, frame.widthMeters, frame.orientation, dpiScale);
 
             // 8. Draw Corporate Logo at Bottom Left Corner
-            drawCorporateLogo(ctx, canvasWidth, canvasHeight);
+            drawCorporateLogo(ctx, canvasWidth, canvasHeight, dpiScale);
 
             // 9. Draw Title Banner
-            drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame);
+            drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame, dpiScale);
 
-            return canvas.toDataURL('image/png');
+            // Quality setting 0.85 for JPEG provides crystal clear vector/map detail with ~92% lower RAM footprint
+            return canvas.toDataURL(format, format === 'image/jpeg' ? 0.85 : undefined);
         }
 
+        function renderLabelsNoCollision(ctx, labels, canvasWidth, canvasHeight, dpiScale = 1.0) {
+            const fontSize = Math.round(32 * dpiScale);
+            ctx.font = `bold ${fontSize}px ${labelStyle.fontFamily}`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+
+            const placedBoxes = [];
+
+            labels.forEach(item => {
+                const text = item.text;
+                const metrics = ctx.measureText(text);
+                const textWidth = metrics.width;
+                const textHeight = Math.round(44 * dpiScale);
+                const offsetDist = Math.round(30 * dpiScale);
+
+                const candidateOffsets = [
+                    { dx: offsetDist, dy: 0 },
+                    { dx: offsetDist, dy: -Math.round(25 * dpiScale) },
+                    { dx: offsetDist, dy: Math.round(25 * dpiScale) },
+                    { dx: -textWidth - offsetDist, dy: 0 },
+                    { dx: -textWidth - offsetDist, dy: -Math.round(25 * dpiScale) },
+                    { dx: -textWidth - offsetDist, dy: Math.round(25 * dpiScale) }
+                ];
+
+                let bestOffset = null;
+
+                for (let offset of candidateOffsets) {
+                    const box = {
+                        x: item.x + offset.dx - Math.round(8 * dpiScale),
+                        y: item.y + offset.dy - textHeight / 2,
+                        w: textWidth + Math.round(16 * dpiScale),
+                        h: textHeight
+                    };
+
+                    const hasCollision = placedBoxes.some(b =>
+                        !(box.x + box.w < b.x || box.x > b.x + b.w || box.y + box.h < b.y || box.y > b.y + b.h)
+                    );
+
+                    if (!hasCollision && box.x > 10 && box.x + box.w < canvasWidth - 10 && box.y > 10 && box.y + box.h < canvasHeight - 10) {
+                        bestOffset = offset;
+                        placedBoxes.push(box);
+                        break;
+                    }
+                }
+
+                if (!bestOffset) {
+                    bestOffset = candidateOffsets[0];
+                }
+
+                const labelX = item.x + bestOffset.dx;
+                const labelY = item.y + bestOffset.dy;
+
+                // Callout leader line
+                ctx.beginPath();
+                ctx.moveTo(item.x, item.y);
+                ctx.lineTo(labelX > item.x ? labelX - 6 * dpiScale : labelX + textWidth + 6 * dpiScale, labelY);
+                ctx.strokeStyle = labelStyle.textColor;
+                ctx.lineWidth = Math.max(2, Math.round(3 * dpiScale));
+                ctx.stroke();
+
+                // Custom dynamic background fill
+                ctx.fillStyle = hexToRgba(labelStyle.bgColor, labelStyle.bgOpacity);
+                ctx.lineWidth = Math.max(2, Math.round(3 * dpiScale));
+                ctx.strokeStyle = labelStyle.textColor;
+
+                ctx.beginPath();
+                const paddingX = Math.round(10 * dpiScale);
+                const borderRadius = Math.round(8 * dpiScale);
+                if (typeof ctx.roundRect === 'function') {
+                    ctx.roundRect(labelX - paddingX, labelY - textHeight / 2, textWidth + paddingX * 2, textHeight, borderRadius);
+                } else {
+                    ctx.rect(labelX - paddingX, labelY - textHeight / 2, textWidth + paddingX * 2, textHeight);
+                }
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = labelStyle.textColor;
+                ctx.fillText(text, labelX, labelY);
+            });
+        }
+
+        function drawCorporateLogo(ctx, canvasWidth, canvasHeight, dpiScale = 1.0) {
+            const marginX = Math.round(90 * dpiScale);
+            const marginY = Math.round(90 * dpiScale);
+            const logoContainerWidth = Math.round(420 * dpiScale);
+            const logoContainerHeight = Math.round(150 * dpiScale);
+
+            const x = marginX;
+            const y = canvasHeight - marginY - logoContainerHeight;
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = '#22c55e';
+            ctx.lineWidth = Math.max(2, Math.round(4 * dpiScale));
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') {
+                ctx.roundRect(x, y, logoContainerWidth, logoContainerHeight, Math.round(16 * dpiScale));
+            } else {
+                ctx.rect(x, y, logoContainerWidth, logoContainerHeight);
+            }
+            ctx.fill();
+            ctx.stroke();
+
+            if (corporateLogoImage) {
+                const maxImgW = logoContainerWidth - Math.round(40 * dpiScale);
+                const maxImgH = logoContainerHeight - Math.round(30 * dpiScale);
+
+                let imgW = corporateLogoImage.width;
+                let imgH = corporateLogoImage.height;
+
+                const ratio = Math.min(maxImgW / imgW, maxImgH / imgH);
+                imgW = imgW * ratio;
+                imgH = imgH * ratio;
+
+                const drawX = x + (logoContainerWidth - imgW) / 2;
+                const drawY = y + (logoContainerHeight - imgH) / 2;
+
+                ctx.drawImage(corporateLogoImage, drawX, drawY, imgW, imgH);
+            } else {
+                ctx.font = `bold ${Math.round(28 * dpiScale)}px ${labelStyle.fontFamily}`;
+                ctx.fillStyle = '#ffffff';
+                ctx.textAlign = 'center';
+                ctx.fillText('GEO-A3 CARTOGRAFÍA', x + logoContainerWidth / 2, y + Math.round(65 * dpiScale));
+
+                ctx.font = `${Math.round(18 * dpiScale)}px ${labelStyle.fontFamily}`;
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText('DOCUMENTO OFICIAL', x + logoContainerWidth / 2, y + Math.round(105 * dpiScale));
+            }
+        }
+
+        function drawCartographicScale(ctx, canvasWidth, canvasHeight, frameWidthMeters, orientation, dpiScale = 1.0) {
+            const marginX = Math.round(100 * dpiScale);
+            const marginY = Math.round(100 * dpiScale);
+            const boxWidth = Math.round(560 * dpiScale);
+            const boxHeight = Math.round(140 * dpiScale);
+
+            const x = canvasWidth - marginX - boxWidth;
+            const y = canvasHeight - marginY - boxHeight;
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(2, Math.round(4 * dpiScale));
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') {
+                ctx.roundRect(x, y, boxWidth, boxHeight, Math.round(16 * dpiScale));
+            } else {
+                ctx.rect(x, y, boxWidth, boxHeight);
+            }
+            ctx.fill();
+            ctx.stroke();
+
+            const physicalPaperWidthMeters = orientation === 'horizontal' ? 0.420 : 0.297;
+            const realWidthMetersInFrame = orientation === 'horizontal' ? frameWidthMeters : (frameWidthMeters / (420 / 297));
+
+            const scaleDenominator = Math.round(realWidthMetersInFrame / physicalPaperWidthMeters);
+
+            ctx.font = `bold ${Math.round(28 * dpiScale)}px Inter, sans-serif`;
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.fillText(`ESCALA  1 : ${scaleDenominator.toLocaleString('es-ES')}`, x + boxWidth / 2, y + Math.round(42 * dpiScale));
+
+            const scaleBarPx = Math.round(380 * dpiScale);
+            const startX = x + (boxWidth - scaleBarPx) / 2;
+            const barY = y + Math.round(90 * dpiScale);
+
+            const barMeters = realWidthMetersInFrame * (scaleBarPx / canvasWidth);
+            const roundedMeters = Math.round(barMeters);
+
+            ctx.lineWidth = Math.max(3, Math.round(8 * dpiScale));
+            ctx.strokeStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.moveTo(startX, barY);
+            ctx.lineTo(startX + scaleBarPx, barY);
+            ctx.stroke();
+
+            ctx.lineWidth = Math.max(2, Math.round(5 * dpiScale));
+            ctx.beginPath();
+            ctx.moveTo(startX, barY - 14 * dpiScale); ctx.lineTo(startX, barY + 14 * dpiScale);
+            ctx.moveTo(startX + scaleBarPx / 2, barY - 14 * dpiScale); ctx.lineTo(startX + scaleBarPx / 2, barY + 14 * dpiScale);
+            ctx.moveTo(startX + scaleBarPx, barY - 14 * dpiScale); ctx.lineTo(startX + scaleBarPx, barY + 14 * dpiScale);
+            ctx.stroke();
+
+            ctx.font = `bold ${Math.round(22 * dpiScale)}px Inter, sans-serif`;
+            ctx.fillText('0', startX, barY - 22 * dpiScale);
+            ctx.fillText(`${Math.round(roundedMeters / 2)}m`, startX + scaleBarPx / 2, barY - 22 * dpiScale);
+            ctx.fillText(`${roundedMeters}m`, startX + scaleBarPx, barY - 22 * dpiScale);
+        }
+
+        function drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame, dpiScale = 1.0) {
+            const margin = Math.round(70 * dpiScale);
+            const titleWidth = Math.round(1200 * dpiScale);
+            const titleHeight = Math.round(120 * dpiScale);
+
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.strokeStyle = '#22c55e';
+            ctx.lineWidth = Math.max(3, Math.round(5 * dpiScale));
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') {
+                ctx.roundRect(margin, margin, titleWidth, titleHeight, Math.round(16 * dpiScale));
+            } else {
+                ctx.rect(margin, margin, titleWidth, titleHeight);
+            }
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.font = `bold ${Math.round(36 * dpiScale)}px Inter, sans-serif`;
+            ctx.textAlign = 'left';
+            ctx.fillText(`PLANO CARTOGRÁFICO DE AMPLIACIÓN A3`, margin + Math.round(35 * dpiScale), margin + Math.round(50 * dpiScale));
+
+            const baseName = currentBaseLayer === 'esri_street' ? 'Callejero ESRI' : 'Ortofoto Satélite ESRI';
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = `${Math.round(26 * dpiScale)}px Inter, sans-serif`;
+            ctx.fillText(`Hoja ${pageIndex} de ${totalPages}  |  Capas: ${baseName}  |  Orientación: ${frame.orientation.toUpperCase()}`, margin + Math.round(35 * dpiScale), margin + Math.round(92 * dpiScale));
+        }
+
+        // Ensure both legacy and current helpers exist
         async function loadAndDrawBaseTiles(ctx, bounds, canvasWidth, canvasHeight) {
             const latRad = ((bounds.getSouth() + bounds.getNorth()) / 2) * Math.PI / 180;
             const horizontalMeters = bounds.getEast() - bounds.getWest();
-            
+
             const approxWidthMeters = Math.abs(horizontalMeters) * 111412.84 * Math.cos(latRad);
             const targetMetersPerPx = approxWidthMeters / canvasWidth;
 
@@ -1989,8 +1789,8 @@
             const zoom = Math.min(19, Math.max(14, optimalZoom));
 
             function lon2tile(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
-            function lat2tile(lat, z) { 
-                return Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z)); 
+            function lat2tile(lat, z) {
+                return Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z));
             }
 
             const minX = lon2tile(bounds.getWest(), zoom);
@@ -2016,7 +1816,7 @@
                 return { x, y };
             }
 
-            const tileBaseUrl = currentBaseLayer === 'esri_street' 
+            const tileBaseUrl = currentBaseLayer === 'esri_street'
                 ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/'
                 : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/';
 
@@ -2025,7 +1825,7 @@
             for (let x = minX; x <= maxX; x++) {
                 for (let y = minY; y <= maxY; y++) {
                     const tileUrl = `${tileBaseUrl}${zoom}/${y}/${x}`;
-                    
+
                     const nwLat = tile2lat(y, zoom);
                     const nwLng = tile2lon(x, zoom);
                     const seLat = tile2lat(y + 1, zoom);
@@ -2062,278 +1862,6 @@
                 sumLat += ring[i][1];
             }
             return [sumLng / ring.length, sumLat / ring.length];
-        }
-
-        function renderLabelsNoCollision(ctx, labels, canvasWidth, canvasHeight) {
-            ctx.font = `bold 32px ${labelStyle.fontFamily}`;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'middle';
-
-            const placedBoxes = [];
-
-            labels.forEach(item => {
-                const text = item.text;
-                const metrics = ctx.measureText(text);
-                const textWidth = metrics.width;
-                const textHeight = 44;
-
-                const candidateOffsets = [
-                    { dx: 30, dy: 0 },
-                    { dx: 30, dy: -25 },
-                    { dx: 30, dy: 25 },
-                    { dx: -textWidth - 30, dy: 0 },
-                    { dx: -textWidth - 30, dy: -25 },
-                    { dx: -textWidth - 30, dy: 25 }
-                ];
-
-                let bestOffset = null;
-
-                for (let offset of candidateOffsets) {
-                    const box = {
-                        x: item.x + offset.dx - 8,
-                        y: item.y + offset.dy - textHeight / 2,
-                        w: textWidth + 16,
-                        h: textHeight
-                    };
-
-                    const hasCollision = placedBoxes.some(b => 
-                        !(box.x + box.w < b.x || box.x > b.x + b.w || box.y + box.h < b.y || box.y > b.y + b.h)
-                    );
-
-                    if (!hasCollision && box.x > 10 && box.x + box.w < canvasWidth - 10 && box.y > 10 && box.y + box.h < canvasHeight - 10) {
-                        bestOffset = offset;
-                        placedBoxes.push(box);
-                        break;
-                    }
-                }
-
-                if (!bestOffset) {
-                    bestOffset = candidateOffsets[0];
-                }
-
-                const labelX = item.x + bestOffset.dx;
-                const labelY = item.y + bestOffset.dy;
-
-                // Callout leader line
-                ctx.beginPath();
-                ctx.moveTo(item.x, item.y);
-                ctx.lineTo(labelX > item.x ? labelX - 6 : labelX + textWidth + 6, labelY);
-                ctx.strokeStyle = labelStyle.textColor;
-                ctx.lineWidth = 3;
-                ctx.stroke();
-
-                // Custom dynamic background fill
-                ctx.fillStyle = hexToRgba(labelStyle.bgColor, labelStyle.bgOpacity);
-                ctx.lineWidth = 3;
-                ctx.strokeStyle = labelStyle.textColor;
-                
-                ctx.beginPath();
-                if (typeof ctx.roundRect === 'function') {
-                    ctx.roundRect(labelX - 10, labelY - textHeight / 2, textWidth + 20, textHeight, 8);
-                } else {
-                    ctx.rect(labelX - 10, labelY - textHeight / 2, textWidth + 20, textHeight);
-                }
-                ctx.fill();
-                ctx.stroke();
-
-                ctx.fillStyle = labelStyle.textColor;
-                ctx.fillText(text, labelX, labelY);
-            });
-        }
-
-        function drawCorporateLogo(ctx, canvasWidth, canvasHeight) {
-            const marginX = 90;
-            const marginY = 90;
-            const logoContainerWidth = 420;
-            const logoContainerHeight = 150;
-
-            const x = marginX;
-            const y = canvasHeight - marginY - logoContainerHeight;
-
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-            ctx.strokeStyle = '#22c55e';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') {
-                ctx.roundRect(x, y, logoContainerWidth, logoContainerHeight, 16);
-            } else {
-                ctx.rect(x, y, logoContainerWidth, logoContainerHeight);
-            }
-            ctx.fill();
-            ctx.stroke();
-
-            if (corporateLogoImage) {
-                const maxImgW = logoContainerWidth - 40;
-                const maxImgH = logoContainerHeight - 30;
-
-                let imgW = corporateLogoImage.width;
-                let imgH = corporateLogoImage.height;
-
-                const ratio = Math.min(maxImgW / imgW, maxImgH / imgH);
-                imgW = imgW * ratio;
-                imgH = imgH * ratio;
-
-                const drawX = x + (logoContainerWidth - imgW) / 2;
-                const drawY = y + (logoContainerHeight - imgH) / 2;
-
-                ctx.drawImage(corporateLogoImage, drawX, drawY, imgW, imgH);
-            } else {
-                ctx.font = `bold 28px ${labelStyle.fontFamily}`;
-                ctx.fillStyle = '#ffffff';
-                ctx.textAlign = 'center';
-                ctx.fillText('GEO-A3 CARTOGRAFÍA', x + logoContainerWidth / 2, y + 65);
-
-                ctx.font = `18px ${labelStyle.fontFamily}`;
-                ctx.fillStyle = '#94a3b8';
-                ctx.fillText('DOCUMENTO OFICIAL', x + logoContainerWidth / 2, y + 105);
-            }
-        }
-
-        function drawCompassRose(ctx, x, y, radius) {
-            ctx.save();
-            ctx.translate(x, y);
-
-            ctx.beginPath();
-            ctx.arc(0, 0, radius, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-            ctx.fill();
-            ctx.lineWidth = 5;
-            ctx.strokeStyle = '#ffffff';
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(0, 0, radius - 14, 0, Math.PI * 2);
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-            ctx.stroke();
-
-            // North Pointer
-            ctx.beginPath();
-            ctx.moveTo(0, -radius + 20);
-            ctx.lineTo(22, 0);
-            ctx.lineTo(0, -10);
-            ctx.closePath();
-            ctx.fillStyle = '#ef4444';
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.moveTo(0, -radius + 20);
-            ctx.lineTo(-22, 0);
-            ctx.lineTo(0, -10);
-            ctx.closePath();
-            ctx.fillStyle = '#dc2626';
-            ctx.fill();
-
-            // South Pointer
-            ctx.beginPath();
-            ctx.moveTo(0, radius - 20);
-            ctx.lineTo(22, 0);
-            ctx.lineTo(0, 10);
-            ctx.closePath();
-            ctx.fillStyle = '#f8fafc';
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.moveTo(0, radius - 20);
-            ctx.lineTo(-22, 0);
-            ctx.lineTo(0, 10);
-            ctx.closePath();
-            ctx.fillStyle = '#cbd5e1';
-            ctx.fill();
-
-            ctx.font = 'bold 36px Inter, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillStyle = '#ffffff';
-            ctx.fillText('N', 0, -radius + 45);
-
-            ctx.restore();
-        }
-
-        function drawCartographicScale(ctx, canvasWidth, canvasHeight, frameWidthMeters, orientation) {
-            const marginX = 100;
-            const marginY = 100;
-            const boxWidth = 560;
-            const boxHeight = 140;
-
-            const x = canvasWidth - marginX - boxWidth;
-            const y = canvasHeight - marginY - boxHeight;
-
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') {
-                ctx.roundRect(x, y, boxWidth, boxHeight, 16);
-            } else {
-                ctx.rect(x, y, boxWidth, boxHeight);
-            }
-            ctx.fill();
-            ctx.stroke();
-
-            const physicalPaperWidthMeters = orientation === 'horizontal' ? 0.420 : 0.297;
-            const realWidthMetersInFrame = orientation === 'horizontal' ? frameWidthMeters : (frameWidthMeters / (420 / 297));
-            
-            const scaleDenominator = Math.round(realWidthMetersInFrame / physicalPaperWidthMeters);
-
-            ctx.font = 'bold 28px Inter, sans-serif';
-            ctx.fillStyle = '#ffffff';
-            ctx.textAlign = 'center';
-            ctx.fillText(`ESCALA  1 : ${scaleDenominator.toLocaleString('es-ES')}`, x + boxWidth / 2, y + 42);
-
-            const scaleBarPx = 380;
-            const startX = x + (boxWidth - scaleBarPx) / 2;
-            const barY = y + 90;
-
-            const barMeters = realWidthMetersInFrame * (scaleBarPx / canvasWidth);
-            const roundedMeters = Math.round(barMeters);
-
-            ctx.lineWidth = 8;
-            ctx.strokeStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo(startX, barY);
-            ctx.lineTo(startX + scaleBarPx, barY);
-            ctx.stroke();
-
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            ctx.moveTo(startX, barY - 14); ctx.lineTo(startX, barY + 14);
-            ctx.moveTo(startX + scaleBarPx / 2, barY - 14); ctx.lineTo(startX + scaleBarPx / 2, barY + 14);
-            ctx.moveTo(startX + scaleBarPx, barY - 14); ctx.lineTo(startX + scaleBarPx, barY + 14);
-            ctx.stroke();
-
-            ctx.font = 'bold 22px Inter, sans-serif';
-            ctx.fillText('0', startX, barY - 22);
-            ctx.fillText(`${Math.round(roundedMeters / 2)}m`, startX + scaleBarPx / 2, barY - 22);
-            ctx.fillText(`${roundedMeters}m`, startX + scaleBarPx, barY - 22);
-        }
-
-        function drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame) {
-            const margin = 70;
-            const titleWidth = 1200;
-            const titleHeight = 120;
-
-            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-            ctx.strokeStyle = '#22c55e';
-            ctx.lineWidth = 5;
-            ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') {
-                ctx.roundRect(margin, margin, titleWidth, titleHeight, 16);
-            } else {
-                ctx.rect(margin, margin, titleWidth, titleHeight);
-            }
-            ctx.fill();
-            ctx.stroke();
-
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 36px Inter, sans-serif';
-            ctx.textAlign = 'left';
-            ctx.fillText(`PLANO CARTOGRÁFICO DE AMPLIACIÓN A3`, margin + 35, margin + 50);
-
-            const baseName = currentBaseLayer === 'esri_street' ? 'Callejero ESRI' : 'Ortofoto Satélite ESRI';
-            ctx.fillStyle = '#94a3b8';
-            ctx.font = '26px Inter, sans-serif';
-            ctx.fillText(`Hoja ${pageIndex} de ${totalPages}  |  Capas: ${baseName}  |  Orientación: ${frame.orientation.toUpperCase()}`, margin + 35, margin + 92);
         }
     </script>
 </body>
