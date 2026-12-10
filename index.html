@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Generador de Planos A3 desde KML - Cartografía de Precisión</title>
+    <title>MAPAS de CAMPO - Cartografía de Precisión</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -17,6 +17,9 @@
     
     <!-- toGeoJSON Library for parsing KML files -->
     <script src="https://cdn.jsdelivr.net/npm/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+
+    <!-- JSZip for reading KMZ (zip) files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     
     <!-- jsPDF for PDF generation -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -116,19 +119,8 @@
                 <i class="fa-solid fa-map-location-dot text-xl"></i>
             </div>
             <div>
-                <h1 class="font-bold text-lg text-white leading-tight">GEO-A3 Master</h1>
+                <h1 class="font-bold text-lg text-white leading-tight">MAPAS de CAMPO</h1>
                 <p class="text-xs text-slate-400">Generador Cartográfico de Planos de Alta Definición</p>
-            </div>
-        </div>
-
-        <div class="flex items-center space-x-3">
-            <button id="demoBtn" onclick="loadDemoData()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center space-x-2">
-                <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
-                <span>Cargar Datos de Ejemplo</span>
-            </button>
-            <div id="statusBadge" class="hidden sm:flex items-center space-x-2 px-3 py-1 rounded-full bg-slate-800 text-xs text-slate-400 border border-slate-700">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                <span id="statusText">Sistema Listo</span>
             </div>
         </div>
     </header>
@@ -139,41 +131,69 @@
         <aside class="w-80 md:w-96 bg-slate-900/95 border-r border-slate-800 flex flex-col z-10 shrink-0 shadow-2xl">
             <div class="p-4 space-y-3 overflow-y-auto flex-1">
                 
-                <!-- STEP 1: KML Loading Panel Accordion -->
+                <!-- STEP 1: KML / KMZ Loading Panel Accordion -->
                 <div class="bg-slate-800/60 rounded-xl border border-slate-700/60 overflow-hidden shadow-sm">
                     <button onclick="toggleAccordion('accKml')" class="w-full p-3.5 text-left flex items-center justify-between hover:bg-slate-700/30 transition cursor-pointer select-none">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
                             <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] flex items-center justify-center font-bold">1</span>
-                            Carga de Archivos KML
+                            Carga de Archivos KML/KMZ
                         </h2>
                         <i id="accKmlIcon" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200"></i>
                     </button>
                     <div id="accKml" class="p-3.5 pt-2 space-y-3 border-t border-slate-700/40 hidden">
-                        <!-- Points KML -->
-                        <div class="space-y-1">
-                            <label class="text-xs text-slate-300 font-medium flex justify-between">
-                                <span><i class="fa-solid fa-location-dot text-rose-400 mr-1"></i> KML de Puntos</span>
-                                <span id="pointsStatus" class="text-[10px] text-slate-500">Pendiente</span>
-                            </label>
-                            <input type="file" id="pointsFileInput" accept=".kml" onchange="handleKMLUpload(event, 'points')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+
+                        <!-- Mode selector: KML / KMZ -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <button id="btnModeKml" onclick="setLoadMode('kml')" class="py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow transition">
+                                <i class="fa-solid fa-file-code mr-1"></i> KML
+                            </button>
+                            <button id="btnModeKmz" onclick="setLoadMode('kmz')" class="py-2 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition">
+                                <i class="fa-solid fa-file-zipper mr-1"></i> KMZ
+                            </button>
                         </div>
 
-                        <!-- Contours KML -->
-                        <div class="space-y-1">
-                            <label class="text-xs text-slate-300 font-medium flex justify-between">
-                                <span><i class="fa-solid fa-draw-polygon text-amber-400 mr-1"></i> KML de Contornos</span>
-                                <span id="contoursStatus" class="text-[10px] text-slate-500">Pendiente</span>
-                            </label>
-                            <input type="file" id="contoursFileInput" accept=".kml" onchange="handleKMLUpload(event, 'contours')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+                        <!-- KML Panel (three separate files) -->
+                        <div id="kmlPanel" class="space-y-3">
+                            <!-- Points KML -->
+                            <div class="space-y-1">
+                                <label class="text-xs text-slate-300 font-medium flex justify-between">
+                                    <span><i class="fa-solid fa-location-dot text-rose-400 mr-1"></i> KML de Puntos</span>
+                                    <span id="pointsStatus" class="text-[10px] text-slate-500">Pendiente</span>
+                                </label>
+                                <input type="file" id="pointsFileInput" accept=".kml" onchange="handleKMLUpload(event, 'points')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+                            </div>
+
+                            <!-- Contours KML -->
+                            <div class="space-y-1">
+                                <label class="text-xs text-slate-300 font-medium flex justify-between">
+                                    <span><i class="fa-solid fa-draw-polygon text-amber-400 mr-1"></i> KML de Contornos</span>
+                                    <span id="contoursStatus" class="text-[10px] text-slate-500">Pendiente</span>
+                                </label>
+                                <input type="file" id="contoursFileInput" accept=".kml" onchange="handleKMLUpload(event, 'contours')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+                            </div>
+
+                            <!-- Itinerary KML -->
+                            <div class="space-y-1">
+                                <label class="text-xs text-slate-300 font-medium flex justify-between">
+                                    <span><i class="fa-solid fa-route text-cyan-400 mr-1"></i> KML de Itinerarios</span>
+                                    <span id="itineraryStatus" class="text-[10px] text-slate-500">Pendiente</span>
+                                </label>
+                                <input type="file" id="itineraryFileInput" accept=".kml" onchange="handleKMLUpload(event, 'itinerary')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+                            </div>
                         </div>
 
-                        <!-- Itinerary KML -->
-                        <div class="space-y-1">
-                            <label class="text-xs text-slate-300 font-medium flex justify-between">
-                                <span><i class="fa-solid fa-route text-cyan-400 mr-1"></i> KML de Itinerarios</span>
-                                <span id="itineraryStatus" class="text-[10px] text-slate-500">Pendiente</span>
-                            </label>
-                            <input type="file" id="itineraryFileInput" accept=".kml" onchange="handleKMLUpload(event, 'itinerary')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+                        <!-- KMZ Panel (one file, all layers at once) -->
+                        <div id="kmzPanel" class="space-y-3 hidden">
+                            <div class="space-y-1">
+                                <label class="text-xs text-slate-300 font-medium flex justify-between">
+                                    <span><i class="fa-solid fa-file-zipper text-violet-400 mr-1"></i> Archivo KMZ</span>
+                                    <span id="kmzStatus" class="text-[10px] text-slate-500">Pendiente</span>
+                                </label>
+                                <input type="file" id="kmzFileInput" accept=".kmz" onchange="handleKMZUpload(event)" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
+                            </div>
+                            <p class="text-[10px] text-slate-500 leading-relaxed">
+                                Se cargan a la vez los puntos, contornos e itinerarios del KMZ, separados según el tipo de geometría de cada elemento.
+                            </p>
                         </div>
                     </div>
                 </div>
@@ -462,6 +482,9 @@
         let currentScaleMeters = 500;
         let currentModalType = null;
 
+        // Queue of layer types waiting for a label-field selection
+        let fieldQueue = [];
+
         function toggleAccordion(id) {
             const content = document.getElementById(id);
             const icon = document.getElementById(id + 'Icon');
@@ -475,6 +498,21 @@
                 content.classList.add('hidden');
                 if (icon) icon.classList.remove('rotate-180');
             }
+        }
+
+        // Switch between KML (three files) and KMZ (single file) loading modes
+        function setLoadMode(mode) {
+            const isKml = mode === 'kml';
+            document.getElementById('kmlPanel').classList.toggle('hidden', !isKml);
+            document.getElementById('kmzPanel').classList.toggle('hidden', isKml);
+
+            const btnKml = document.getElementById('btnModeKml');
+            const btnKmz = document.getElementById('btnModeKmz');
+            const activeClass = "py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow transition";
+            const inactiveClass = "py-2 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700 transition";
+
+            btnKml.className = isKml ? activeClass : inactiveClass;
+            btnKmz.className = isKml ? inactiveClass : activeClass;
         }
 
         function switchBaseMap(layerKey) {
@@ -496,6 +534,71 @@
             }
         }
 
+        // ---------- Shared loading helpers ----------
+
+        function parseKmlText(text) {
+            const parser = new DOMParser();
+            const kmlDom = parser.parseFromString(text, 'text/xml');
+            if (kmlDom.querySelector('parsererror')) return null;
+            return toGeoJSON.kml(kmlDom);
+        }
+
+        function capitalize(str) {
+            return str.charAt(0).toUpperCase() + str.slice(1);
+        }
+
+        function setSelectedDisplay(type, text) {
+            const elem = document.getElementById(`selected${capitalize(type)}Field`);
+            if (elem) elem.textContent = text;
+        }
+
+        // Stores the features of one layer type and updates its status badge
+        function applyLayer(type, features) {
+            const statusElem = document.getElementById(`${type}Status`);
+
+            if (!features || features.length === 0) {
+                geoData[type] = null;
+                selectedFields[type] = null;
+                if (statusElem) {
+                    statusElem.textContent = 'Pendiente';
+                    statusElem.className = 'text-[10px] text-slate-500';
+                }
+                if (type !== 'itinerary') setSelectedDisplay(type, 'Ninguno');
+                return;
+            }
+
+            geoData[type] = { type: 'FeatureCollection', features: features };
+            if (statusElem) {
+                statusElem.textContent = `${features.length} elems`;
+                statusElem.className = 'text-[10px] text-emerald-400 font-bold';
+            }
+        }
+
+        // Asks for the label field of each listed layer type, one after another
+        function startFieldSelection(types) {
+            fieldQueue = types.filter(t => geoData[t] && geoData[t].features.length > 0);
+            processFieldQueue();
+        }
+
+        function processFieldQueue() {
+            while (fieldQueue.length > 0) {
+                const type = fieldQueue[0];
+                const fields = extractFeatureProperties(geoData[type]);
+                if (fields.length > 0) {
+                    showFieldModal(fields, type);
+                    return;
+                }
+                selectedFields[type] = 'name';
+                setSelectedDisplay(type, 'name (defecto)');
+                fieldQueue.shift();
+            }
+
+            document.getElementById('fieldModal').classList.add('hidden');
+            renderLayersOnMap();
+        }
+
+        // ---------- KML (one file per layer) ----------
+
         function handleKMLUpload(event, type) {
             const file = event.target.files[0];
             if (!file) return;
@@ -503,40 +606,22 @@
             const reader = new FileReader();
             reader.onload = function(e) {
                 try {
-                    const parser = new DOMParser();
-                    const kmlDom = parser.parseFromString(e.target.result, 'text/xml');
-                    
-                    const parserError = kmlDom.querySelector('parsererror');
-                    if (parserError) {
+                    const geojson = parseKmlText(e.target.result);
+
+                    if (!geojson) {
                         alert('Error al leer el archivo KML. Asegúrate de que es un archivo XML/KML válido.');
                         return;
                     }
 
-                    // Convert XML KML to GeoJSON
-                    const geojson = toGeoJSON.kml(kmlDom);
-                    
-                    if (!geojson || !geojson.features || geojson.features.length === 0) {
+                    if (!geojson.features || geojson.features.length === 0) {
                         alert('El archivo KML cargado no contiene elementos geométricos válidos.');
                         return;
                     }
 
-                    geoData[type] = geojson;
-
-                    const statusElem = document.getElementById(`${type}Status`);
-                    if (statusElem) {
-                        statusElem.textContent = `${geojson.features.length} elems`;
-                        statusElem.className = 'text-[10px] text-emerald-400 font-bold';
-                    }
+                    applyLayer(type, geojson.features);
 
                     if (type === 'points' || type === 'contours') {
-                        const fields = extractFeatureProperties(geojson);
-                        if (fields.length > 0) {
-                            showFieldModal(fields, type);
-                        } else {
-                            selectedFields[type] = 'name';
-                            document.getElementById(`selected${type.charAt(0).toUpperCase() + type.slice(1)}Field`).textContent = 'name (defecto)';
-                            renderLayersOnMap();
-                        }
+                        startFieldSelection([type]);
                     } else {
                         renderLayersOnMap();
                     }
@@ -548,6 +633,67 @@
             };
             reader.readAsText(file);
         }
+
+        // ---------- KMZ (zip with KML inside: all layers at once) ----------
+
+        async function handleKMZUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const kmzStatus = document.getElementById('kmzStatus');
+
+            try {
+                const zip = await JSZip.loadAsync(file);
+                const kmlNames = Object.keys(zip.files)
+                    .filter(name => !zip.files[name].dir && name.toLowerCase().endsWith('.kml'));
+
+                if (kmlNames.length === 0) {
+                    alert('El archivo KMZ no contiene ningún KML.');
+                    return;
+                }
+
+                const layers = { points: [], contours: [], itinerary: [] };
+
+                for (const name of kmlNames) {
+                    const text = await zip.file(name).async('string');
+                    const geojson = parseKmlText(text);
+                    if (!geojson || !geojson.features) continue;
+
+                    geojson.features.forEach(feature => {
+                        if (!feature.geometry) return;
+                        const t = feature.geometry.type;
+                        if (t === 'Point') {
+                            layers.points.push(feature);
+                        } else if (t === 'Polygon' || t === 'MultiPolygon') {
+                            layers.contours.push(feature);
+                        } else if (t === 'LineString' || t === 'MultiLineString') {
+                            layers.itinerary.push(feature);
+                        }
+                    });
+                }
+
+                const total = layers.points.length + layers.contours.length + layers.itinerary.length;
+                if (total === 0) {
+                    alert('El KMZ no contiene elementos geométricos válidos.');
+                    return;
+                }
+
+                applyLayer('points', layers.points);
+                applyLayer('contours', layers.contours);
+                applyLayer('itinerary', layers.itinerary);
+
+                kmzStatus.textContent = `${total} elems`;
+                kmzStatus.className = 'text-[10px] text-emerald-400 font-bold';
+
+                startFieldSelection(['points', 'contours']);
+
+            } catch (err) {
+                console.error('Error al procesar KMZ:', err);
+                alert('Ocurrió un error al procesar el archivo KMZ.');
+            }
+        }
+
+        // ---------- Label field selection ----------
 
         function extractFeatureProperties(geojson) {
             const propertySet = new Set();
@@ -596,14 +742,11 @@
             
             if (currentModalType) {
                 selectedFields[currentModalType] = chosenField;
-                const displayElem = document.getElementById(`selected${currentModalType.charAt(0).toUpperCase() + currentModalType.slice(1)}Field`);
-                if (displayElem) {
-                    displayElem.textContent = chosenField;
-                }
+                setSelectedDisplay(currentModalType, chosenField);
             }
-            
-            document.getElementById('fieldModal').classList.add('hidden');
-            renderLayersOnMap();
+
+            fieldQueue.shift();
+            processFieldQueue();
         }
 
         window.onload = function() {
@@ -2191,94 +2334,6 @@
             ctx.fillStyle = '#94a3b8';
             ctx.font = '26px Inter, sans-serif';
             ctx.fillText(`Hoja ${pageIndex} de ${totalPages}  |  Capas: ${baseName}  |  Orientación: ${frame.orientation.toUpperCase()}`, margin + 35, margin + 92);
-        }
-
-        function loadDemoData() {
-            const centerLat = 40.416775;
-            const centerLng = -3.703790;
-
-            geoData.points = {
-                type: "FeatureCollection",
-                features: [
-                    { type: "Feature", properties: { id_punto: "P-01", name: "Vértice Canteras" }, geometry: { type: "Point", coordinates: [centerLng - 0.003, centerLat + 0.002] } },
-                    { type: "Feature", properties: { id_punto: "P-02", name: "Estación Base A" }, geometry: { type: "Point", coordinates: [centerLng + 0.002, centerLat + 0.003] } },
-                    { type: "Feature", properties: { id_punto: "P-03", name: "Arqueta Hidráulica 04" }, geometry: { type: "Point", coordinates: [centerLng + 0.001, centerLat - 0.002] } },
-                    { type: "Feature", properties: { id_punto: "P-04", name: "Torre Teleco 12" }, geometry: { type: "Point", coordinates: [centerLng - 0.002, centerLat - 0.003] } }
-                ]
-            };
-            selectedFields.points = 'id_punto';
-            document.getElementById('selectedPointsField').textContent = 'id_punto';
-            document.getElementById('pointsStatus').textContent = '4 elems';
-            document.getElementById('pointsStatus').className = 'text-[10px] text-emerald-400 font-bold';
-
-            geoData.contours = {
-                type: "FeatureCollection",
-                features: [
-                    {
-                        type: "Feature",
-                        properties: { cod_parcela: "PARCELA-NORTH", area: "12.5 ha" },
-                        geometry: {
-                            type: "Polygon",
-                            coordinates: [[
-                                [centerLng - 0.004, centerLat + 0.001],
-                                [centerLng - 0.001, centerLat + 0.004],
-                                [centerLng + 0.003, centerLat + 0.003],
-                                [centerLng + 0.001, centerLat + 0.001],
-                                [centerLng - 0.004, centerLat + 0.001]
-                            ]]
-                        }
-                    },
-                    {
-                        type: "Feature",
-                        properties: { cod_parcela: "PARCELA-SOUTH", area: "8.2 ha" },
-                        geometry: {
-                            type: "Polygon",
-                            coordinates: [[
-                                [centerLng - 0.003, centerLat - 0.001],
-                                [centerLng + 0.002, centerLat - 0.001],
-                                [centerLng + 0.003, centerLat - 0.004],
-                                [centerLng - 0.002, centerLat - 0.004],
-                                [centerLng - 0.003, centerLat - 0.001]
-                            ]]
-                        }
-                    }
-                ]
-            };
-            selectedFields.contours = 'cod_parcela';
-            document.getElementById('selectedContoursField').textContent = 'cod_parcela';
-            document.getElementById('contoursStatus').textContent = '2 elems';
-            document.getElementById('contoursStatus').className = 'text-[10px] text-emerald-400 font-bold';
-
-            geoData.itinerary = {
-                type: "FeatureCollection",
-                features: [
-                    {
-                        type: "Feature",
-                        properties: { ruta: "Itinerario Principal" },
-                        geometry: {
-                            type: "LineString",
-                            coordinates: [
-                                [centerLng - 0.005, centerLat - 0.003],
-                                [centerLng - 0.002, centerLat - 0.001],
-                                [centerLng, centerLat],
-                                [centerLng + 0.003, centerLat + 0.002],
-                                [centerLng + 0.005, centerLat + 0.004]
-                            ]
-                        }
-                    }
-                ]
-            };
-            document.getElementById('itineraryStatus').textContent = '1 elem';
-            document.getElementById('itineraryStatus').className = 'text-[10px] text-emerald-400 font-bold';
-
-            renderLayersOnMap();
-
-            a3Frames = [];
-            addA3Frame(map.getCenter());
-
-            const statusText = document.getElementById('statusText');
-            statusText.textContent = "Datos de prueba cargados correctamente";
-            setTimeout(() => { statusText.textContent = "Sistema Listo"; }, 3000);
         }
     </script>
 </body>
