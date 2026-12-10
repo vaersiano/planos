@@ -4,32 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MAPAS de CAMPO - Cartografía de Precisión</title>
-    
-    <!-- Tailwind CSS -->
+
     <script src="https://cdn.tailwindcss.com"></script>
-    
-    <!-- FontAwesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    
-    <!-- Leaflet CSS & JS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    
-    <!-- toGeoJSON Library for parsing KML files -->
     <script src="https://cdn.jsdelivr.net/npm/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
-
-    <!-- JSZip for reading KMZ (zip) files -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    
-    <!-- jsPDF for PDF generation -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
-    <!-- pdf-lib for isolated low-memory PDF merging and page generation -->
     <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-        
+
         body {
             font-family: 'Inter', sans-serif;
             background-color: #0f172a;
@@ -42,27 +29,16 @@
             z-index: 1;
         }
 
-        /* Custom scrollbar */
-        ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #1e293b;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #475569;
-            border-radius: 3px;
-        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
 
-        /* Glassmorphism utility */
         .glass-panel {
             background: rgba(15, 23, 42, 0.85);
             backdrop-filter: blur(12px);
             border: 1px solid rgba(255, 255, 255, 0.1);
         }
 
-        /* Selection frame controls sit above Leaflet map tooltips */
         .a3-frame-tooltip {
             background: rgba(15, 23, 42, 0.95) !important;
             border: 2px solid #22c55e !important;
@@ -87,7 +63,6 @@
             background: #0f172a !important;
         }
 
-        /* High contrast dynamic text labels on map */
         .map-label-clean, .map-label-contour {
             font-weight: 700;
             font-size: 11px;
@@ -100,7 +75,6 @@
             z-index: 400 !important;
         }
 
-        /* Pulse animation for active mode */
         @keyframes pulse-border {
             0%, 100% { border-color: rgba(34, 197, 94, 1); }
             50% { border-color: rgba(34, 197, 94, 0.3); }
@@ -126,11 +100,11 @@
     </header>
 
     <div class="flex-1 flex relative overflow-hidden">
-        
+
         <!-- Left Control Sidebar -->
         <aside class="w-80 md:w-96 bg-slate-900/95 border-r border-slate-800 flex flex-col z-10 shrink-0 shadow-2xl">
             <div class="p-4 space-y-3 overflow-y-auto flex-1">
-                
+
                 <!-- STEP 1: KML / KMZ Loading Panel Accordion -->
                 <div class="bg-slate-800/60 rounded-xl border border-slate-700/60 overflow-hidden shadow-sm">
                     <button onclick="toggleAccordion('accKml')" class="w-full p-3.5 text-left flex items-center justify-between hover:bg-slate-700/30 transition cursor-pointer select-none">
@@ -142,7 +116,6 @@
                     </button>
                     <div id="accKml" class="p-3.5 pt-2 space-y-3 border-t border-slate-700/40 hidden">
 
-                        <!-- Mode selector: KML / KMZ -->
                         <div class="grid grid-cols-2 gap-2">
                             <button id="btnModeKml" onclick="setLoadMode('kml')" class="py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow transition">
                                 <i class="fa-solid fa-file-code mr-1"></i> KML
@@ -154,7 +127,6 @@
 
                         <!-- KML Panel (three separate files) -->
                         <div id="kmlPanel" class="space-y-3">
-                            <!-- Points KML -->
                             <div class="space-y-1">
                                 <label class="text-xs text-slate-300 font-medium flex justify-between">
                                     <span><i class="fa-solid fa-location-dot text-rose-400 mr-1"></i> KML de Puntos</span>
@@ -163,7 +135,6 @@
                                 <input type="file" id="pointsFileInput" accept=".kml" onchange="handleKMLUpload(event, 'points')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
                             </div>
 
-                            <!-- Contours KML -->
                             <div class="space-y-1">
                                 <label class="text-xs text-slate-300 font-medium flex justify-between">
                                     <span><i class="fa-solid fa-draw-polygon text-amber-400 mr-1"></i> KML de Contornos</span>
@@ -172,7 +143,6 @@
                                 <input type="file" id="contoursFileInput" accept=".kml" onchange="handleKMLUpload(event, 'contours')" class="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 bg-slate-900/80 rounded-lg border border-slate-700 p-1 cursor-pointer">
                             </div>
 
-                            <!-- Itinerary KML -->
                             <div class="space-y-1">
                                 <label class="text-xs text-slate-300 font-medium flex justify-between">
                                     <span><i class="fa-solid fa-route text-cyan-400 mr-1"></i> KML de Itinerarios</span>
@@ -198,7 +168,7 @@
                     </div>
                 </div>
 
-                <!-- STEP 2: Selected Attributes Display Accordion -->
+                <!-- STEP 2: Label Attributes -->
                 <div id="attributesPanel" class="bg-slate-800/60 rounded-xl border border-slate-700/60 overflow-hidden shadow-sm">
                     <button onclick="toggleAccordion('accLabels')" class="w-full p-3.5 text-left flex items-center justify-between hover:bg-slate-700/30 transition cursor-pointer select-none">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
@@ -219,7 +189,7 @@
                     </div>
                 </div>
 
-                <!-- STEP 3: Custom Label Styles & Corporate Branding Accordion -->
+                <!-- STEP 3: Style & Logo -->
                 <div class="bg-slate-800/60 rounded-xl border border-slate-700/60 overflow-hidden shadow-sm">
                     <button onclick="toggleAccordion('accStyle')" class="w-full p-3.5 text-left flex items-center justify-between hover:bg-slate-700/30 transition cursor-pointer select-none">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
@@ -229,7 +199,6 @@
                         <i id="accStyleIcon" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200"></i>
                     </button>
                     <div id="accStyle" class="p-3.5 pt-2 space-y-3 border-t border-slate-700/40 hidden">
-                        <!-- Font Family Selector -->
                         <div class="space-y-1">
                             <label class="text-[11px] text-slate-300 font-medium">Tipo de Fuente</label>
                             <select id="fontFamilySelect" onchange="updateLabelStyleState()" class="w-full bg-slate-900 border border-slate-700 text-slate-200 rounded-lg p-1.5 text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none">
@@ -241,7 +210,6 @@
                             </select>
                         </div>
 
-                        <!-- Colors & Transparencies grid -->
                         <div class="grid grid-cols-2 gap-2 text-xs">
                             <div class="space-y-1">
                                 <label class="text-[10px] text-slate-400">Color Texto</label>
@@ -260,7 +228,6 @@
                             </div>
                         </div>
 
-                        <!-- Background Opacity -->
                         <div class="space-y-1">
                             <div class="flex justify-between text-[11px] text-slate-400">
                                 <span>Opacidad de Fondo</span>
@@ -269,7 +236,6 @@
                             <input type="range" id="bgOpacityInput" min="0" max="100" value="85" oninput="updateLabelStyleState()" class="w-full accent-emerald-500 cursor-pointer h-1.5 bg-slate-700 rounded-lg">
                         </div>
 
-                        <!-- Corporate Logo Upload -->
                         <div class="space-y-1 pt-2 border-t border-slate-700/60">
                             <label class="text-[11px] text-slate-300 font-medium flex justify-between items-center">
                                 <span><i class="fa-solid fa-copyright text-emerald-400 mr-1"></i> Logo Corporativo (Inf. Izq.)</span>
@@ -288,7 +254,7 @@
                     </div>
                 </div>
 
-                <!-- STEP 4: Print Area Setup Accordion -->
+                <!-- STEP 4: Print Area Setup -->
                 <div class="bg-slate-800/60 rounded-xl border border-slate-700/60 overflow-hidden shadow-sm">
                     <button onclick="toggleAccordion('accFrames')" class="w-full p-3.5 text-left flex items-center justify-between hover:bg-slate-700/30 transition cursor-pointer select-none">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
@@ -315,14 +281,13 @@
                             <input type="range" id="frameScaleInput" min="10" max="20000" step="50" value="500" oninput="updateCurrentFrameScale(this.value)" class="w-full accent-emerald-500 cursor-pointer">
                         </div>
 
-                        <!-- List of Frames -->
                         <div id="framesListContainer" class="space-y-2 mt-2 max-h-52 overflow-y-auto">
                             <p class="text-[11px] text-slate-500 italic text-center py-2">No hay zonas seleccionadas en el mapa.</p>
                         </div>
                     </div>
                 </div>
 
-                <!-- STEP 5: Export Settings & Memory Optimization Accordion -->
+                <!-- STEP 5: Export Settings -->
                 <div class="bg-slate-800/60 rounded-xl border border-slate-700/60 overflow-hidden shadow-sm">
                     <button onclick="toggleAccordion('accExportOpt')" class="w-full p-3.5 text-left flex items-center justify-between hover:bg-slate-700/30 transition cursor-pointer select-none">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-2">
@@ -332,7 +297,6 @@
                         <i id="accExportOptIcon" class="fa-solid fa-chevron-down text-slate-400 text-xs transition-transform duration-200"></i>
                     </button>
                     <div id="accExportOpt" class="p-3.5 pt-2 space-y-3 border-t border-slate-700/40 hidden text-xs">
-                        <!-- Export Mode -->
                         <div class="space-y-1">
                             <label class="text-[11px] text-slate-300 font-medium">Modo de Exportación</label>
                             <select id="exportModeSelect" class="w-full bg-slate-900 border border-slate-700 text-slate-200 rounded-lg p-1.5 text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none">
@@ -341,7 +305,6 @@
                             </select>
                         </div>
 
-                        <!-- Resolution (DPI) -->
                         <div class="space-y-1">
                             <label class="text-[11px] text-slate-300 font-medium">Resolución Cartográfica (DPI)</label>
                             <select id="dpiSelect" class="w-full bg-slate-900 border border-slate-700 text-slate-200 rounded-lg p-1.5 text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none">
@@ -351,7 +314,6 @@
                             </select>
                         </div>
 
-                        <!-- Image Compression Format -->
                         <div class="space-y-1">
                             <label class="text-[11px] text-slate-300 font-medium">Compresión de Imagen</label>
                             <select id="imgFormatSelect" class="w-full bg-slate-900 border border-slate-700 text-slate-200 rounded-lg p-1.5 text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-none">
@@ -377,7 +339,6 @@
         <main class="flex-1 relative">
             <div id="map"></div>
 
-            <!-- Floating Map Controls / Base layer toggle -->
             <div class="absolute top-4 right-4 z-[1000] flex flex-col gap-2">
                 <div class="glass-panel p-2 rounded-xl flex items-center space-x-2 text-xs">
                     <button onclick="switchBaseMap('esri')" id="mapBtnEsri" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium shadow transition">Ortofoto Satélite</button>
@@ -385,7 +346,6 @@
                 </div>
             </div>
 
-            <!-- Map Mode Notification Toast -->
             <div id="mapBanner" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-[1000] glass-panel px-4 py-2 rounded-full border border-emerald-500/50 text-emerald-300 text-xs font-semibold flex items-center gap-2 shadow-2xl animate-bounce">
                 <i class="fa-solid fa-crosshairs text-emerald-400"></i>
                 <span>Haz clic en cualquier punto del mapa para colocar un recuadro A3</span>
@@ -400,7 +360,7 @@
                 <i class="fa-solid fa-database text-2xl"></i>
                 <h3 id="fieldModalTitle" class="text-lg font-bold text-white">Seleccionar Campo Identificador</h3>
             </div>
-            
+
             <p id="fieldModalDesc" class="text-xs text-slate-300 leading-relaxed">
                 Selecciona la columna que se utilizará como etiqueta principal para visualizar en el plano cartográfico:
             </p>
@@ -436,16 +396,13 @@
         </div>
     </div>
 
-    <!-- Offscreen Canvas for PDF Cartographic High-Res Rendering -->
     <canvas id="pdfRenderCanvas" class="hidden"></canvas>
 
     <script>
-        // Global State Variables
         let map;
         let baseLayers = {};
-        let currentBaseLayer = 'esri'; // 'esri' or 'esri_street'
+        let currentBaseLayer = 'esri';
 
-        // Custom Label Style Configuration State
         let labelStyle = {
             fontFamily: 'Inter, sans-serif',
             textColor: '#ffffff',
@@ -453,22 +410,19 @@
             bgOpacity: 0.85
         };
 
-        let corporateLogoImage = null; // Stored Image object for PDF export
+        let corporateLogoImage = null;
 
-        // Stored GeoJSON Data
         let geoData = {
             points: null,
             contours: null,
             itinerary: null
         };
 
-        // Selected Field Names for Labels
         let selectedFields = {
             points: null,
             contours: null
         };
 
-        // Leaflet Layer Groups
         let leafletLayers = {
             points: null,
             contours: null,
@@ -476,13 +430,10 @@
             frames: null
         };
 
-        // A3 Frames state array
         let a3Frames = [];
         let isAddZoneMode = false;
         let currentScaleMeters = 500;
         let currentModalType = null;
-
-        // Queue of layer types waiting for a label-field selection
         let fieldQueue = [];
 
         function toggleAccordion(id) {
@@ -500,7 +451,6 @@
             }
         }
 
-        // Switch between KML (three files) and KMZ (single file) loading modes
         function setLoadMode(mode) {
             const isKml = mode === 'kml';
             document.getElementById('kmlPanel').classList.toggle('hidden', !isKml);
@@ -517,7 +467,7 @@
 
         function switchBaseMap(layerKey) {
             if (currentBaseLayer === layerKey) return;
-            
+
             map.removeLayer(baseLayers[currentBaseLayer]);
             baseLayers[layerKey].addTo(map);
             currentBaseLayer = layerKey;
@@ -552,7 +502,6 @@
             if (elem) elem.textContent = text;
         }
 
-        // Stores the features of one layer type and updates its status badge
         function applyLayer(type, features) {
             const statusElem = document.getElementById(`${type}Status`);
 
@@ -574,7 +523,6 @@
             }
         }
 
-        // Asks for the label field of each listed layer type, one after another
         function startFieldSelection(types) {
             fieldQueue = types.filter(t => geoData[t] && geoData[t].features.length > 0);
             processFieldQueue();
@@ -695,7 +643,6 @@
 
         // ---------- Label field selection ----------
 
-        // Lists every property key that has a non-empty value, plus 'name' when a feature has it
         function extractFeatureProperties(geojson) {
             const propertySet = new Set();
             if (geojson && geojson.features) {
@@ -712,7 +659,6 @@
             return Array.from(propertySet);
         }
 
-        // Returns the label text for a feature: the chosen field, falling back to 'name'
         function getLabelText(feature, type) {
             const props = feature.properties || {};
             const chosen = selectedFields[type];
@@ -724,7 +670,7 @@
             currentModalType = type;
             const select = document.getElementById('fieldSelect');
             select.innerHTML = '';
-            
+
             fields.forEach(field => {
                 const option = document.createElement('option');
                 option.value = field;
@@ -737,7 +683,7 @@
 
             const titleElem = document.getElementById('fieldModalTitle');
             const descElem = document.getElementById('fieldModalDesc');
-            
+
             if (type === 'points') {
                 titleElem.textContent = 'Seleccionar Campo Identificador de Puntos';
                 descElem.textContent = 'Selecciona la columna/propiedad del archivo que se utilizará como etiqueta para los puntos:';
@@ -767,7 +713,6 @@
         };
 
         function initMap() {
-            // Enable Canvas renderer for extreme performance when rendering thousands of vector features
             map = L.map('map', {
                 center: [40.416775, -3.703790],
                 zoom: 14,
@@ -775,7 +720,6 @@
                 preferCanvas: true
             });
 
-            // Create separate pane with high z-index so selection frames sit above all map labels & tooltips
             map.createPane('framesPane');
             map.getPane('framesPane').style.zIndex = 650;
 
@@ -809,7 +753,7 @@
             labelStyle.fontFamily = document.getElementById('fontFamilySelect').value;
             labelStyle.textColor = document.getElementById('textColorInput').value;
             labelStyle.bgColor = document.getElementById('bgColorInput').value;
-            
+
             const opacityVal = parseInt(document.getElementById('bgOpacityInput').value);
             labelStyle.bgOpacity = opacityVal / 100;
 
@@ -858,7 +802,6 @@
             return hex;
         }
 
-        // Unified event handler so clicking over KML points/polygons also places A3 frame in active mode
         function handleFeatureClick(e) {
             if (isAddZoneMode) {
                 L.DomEvent.stopPropagation(e);
@@ -888,12 +831,10 @@
                 }
             `;
 
-            // Performance check: If dataset is huge, cap permanent DOM tooltips on preview map to keep UI fluid
             const pointCount = geoData.points?.features?.length || 0;
             const contourCount = geoData.contours?.features?.length || 0;
             const shouldCapTooltips = (pointCount + contourCount) > 200;
 
-            // 1. Contours
             if (geoData.contours) {
                 let count = 0;
                 const contourLayer = L.geoJSON(geoData.contours, {
@@ -926,7 +867,6 @@
                 }
             }
 
-            // 2. Itinerary
             if (geoData.itinerary) {
                 const itineraryLayer = L.geoJSON(geoData.itinerary, {
                     style: {
@@ -945,7 +885,6 @@
                 }
             }
 
-            // 3. Points
             if (geoData.points) {
                 let count = 0;
                 const pointsLayer = L.geoJSON(geoData.points, {
@@ -1013,7 +952,7 @@
 
         function addA3Frame(centerLatLng) {
             const frameId = 'frame_' + Date.now();
-            
+
             const frame = {
                 id: frameId,
                 center: centerLatLng,
@@ -1034,7 +973,7 @@
 
         function calculateA3Bounds(centerLatLng, widthMeters, orientation) {
             const aspect = 420 / 297;
-            
+
             let w, h;
             if (orientation === 'horizontal') {
                 w = widthMeters;
@@ -1068,7 +1007,7 @@
             }
 
             const bounds = calculateA3Bounds(frame.center, frame.widthMeters, frame.orientation);
-            
+
             const polygon = L.rectangle(bounds, {
                 pane: 'framesPane',
                 color: '#22c55e',
@@ -1253,7 +1192,6 @@
             });
         }
 
-        // Memory release helper to clear canvas and free GPU/RAM memory buffers
         function clearRenderCanvas() {
             const canvas = document.getElementById('pdfRenderCanvas');
             if (canvas) {
@@ -1271,9 +1209,9 @@
             const progressBar = document.getElementById('progressBar');
             const progressStatus = document.getElementById('progressStatus');
 
-            const exportMode = document.getElementById('exportModeSelect').value; // 'unified' or 'individual'
-            const dpiSetting = parseInt(document.getElementById('dpiSelect').value); // 300, 200, 150
-            const imgFormat = document.getElementById('imgFormatSelect').value; // 'image/jpeg' or 'image/png'
+            const exportMode = document.getElementById('exportModeSelect').value;
+            const dpiSetting = parseInt(document.getElementById('dpiSelect').value);
+            const imgFormat = document.getElementById('imgFormatSelect').value;
 
             progressModal.classList.remove('hidden');
 
@@ -1281,7 +1219,6 @@
                 const { PDFDocument } = PDFLib;
 
                 if (exportMode === 'unified') {
-                    // Single unified PDF using pdf-lib for memory-isolated page addition
                     const mergedPdf = await PDFDocument.create();
 
                     for (let i = 0; i < a3Frames.length; i++) {
@@ -1289,15 +1226,10 @@
                         progressStatus.textContent = `Procesando plano A3 (${i + 1} de ${a3Frames.length})... Liberando memoria...`;
                         progressBar.style.width = `${((i + 1) / a3Frames.length) * 100}%`;
 
-                        // Render individual frame to canvas
                         const canvasDataUrl = await renderA3FrameToCanvas(frame, i + 1, a3Frames.length, dpiSetting, imgFormat);
-
-                        // Convert Data URL to ArrayBuffer for PDF embedding
                         const imageBytes = await fetch(canvasDataUrl).then(res => res.arrayBuffer());
 
                         const isLandscape = frame.orientation === 'horizontal';
-                        // Standard A3 dimensions in PDF points (72 points per inch)
-                        // Horizontal A3: 420mm x 297mm -> 1190.55 x 841.89 points
                         const pdfWidth = isLandscape ? 1190.55 : 841.89;
                         const pdfHeight = isLandscape ? 841.89 : 1190.55;
 
@@ -1317,7 +1249,6 @@
                             height: pdfHeight
                         });
 
-                        // CRITICAL MEMORY FLUSH: Clear canvas, deselect buffers and force browser GC pause
                         clearRenderCanvas();
                         await new Promise(resolve => setTimeout(resolve, 150));
                     }
@@ -1333,7 +1264,6 @@
                     URL.revokeObjectURL(link.href);
 
                 } else {
-                    // Individual PDF generation per zone
                     for (let i = 0; i < a3Frames.length; i++) {
                         const frame = a3Frames[i];
                         progressStatus.textContent = `Generando PDF individual para Zona ${i + 1} de ${a3Frames.length}...`;
@@ -1371,7 +1301,6 @@
                         link.click();
                         URL.revokeObjectURL(link.href);
 
-                        // Flush memory between files
                         clearRenderCanvas();
                         await new Promise(resolve => setTimeout(resolve, 200));
                     }
@@ -1394,8 +1323,6 @@
 
             const isLandscape = frame.orientation === 'horizontal';
 
-            // Calculate canvas dimensions dynamically based on target DPI
-            // Standard A3: 420mm x 297mm (16.535 x 11.693 inches)
             const widthInches = isLandscape ? 16.535 : 11.693;
             const heightInches = isLandscape ? 11.693 : 16.535;
 
@@ -1422,13 +1349,10 @@
                 return { x, y };
             }
 
-            // Scale factor for fonts & line widths relative to standard 300 DPI baseline
             const dpiScale = dpi / 300;
 
-            // 1. Render Satellite / Esri Street Tiles
             await loadAndDrawBaseTiles(ctx, bounds, canvasWidth, canvasHeight);
 
-            // 2. Render Contours (Polygons)
             if (geoData.contours && geoData.contours.features) {
                 ctx.lineWidth = Math.max(2, Math.round(5 * dpiScale));
                 ctx.strokeStyle = '#facc15';
@@ -1458,7 +1382,6 @@
                 });
             }
 
-            // 3. Render Itinerary (Lines)
             if (geoData.itinerary && geoData.itinerary.features) {
                 ctx.lineWidth = Math.max(3, Math.round(10 * dpiScale));
                 ctx.strokeStyle = '#06b6d4';
@@ -1487,7 +1410,6 @@
                 ctx.setLineDash([]);
             }
 
-            // 4. Render Points
             const pointsToLabel = [];
             if (geoData.points && geoData.points.features) {
                 geoData.points.features.forEach(feature => {
@@ -1518,7 +1440,6 @@
                 });
             }
 
-            // Add Contours Labels
             if (geoData.contours && geoData.contours.features) {
                 geoData.contours.features.forEach(feature => {
                     const geom = feature.geometry;
@@ -1543,22 +1464,16 @@
                 });
             }
 
-            // 5. Label Collision Avoidance Algorithm
             renderLabelsNoCollision(ctx, pointsToLabel, canvasWidth, canvasHeight, dpiScale);
 
-            // 6. Draw Cartographic North Arrow Compass
             drawCompassRose(ctx, canvasWidth - Math.round(180 * dpiScale), Math.round(180 * dpiScale), Math.round(110 * dpiScale));
 
-            // 7. Draw Scale Indicator
             drawCartographicScale(ctx, canvasWidth, canvasHeight, frame.widthMeters, frame.orientation, dpiScale);
 
-            // 8. Draw Corporate Logo at Bottom Left Corner
             drawCorporateLogo(ctx, canvasWidth, canvasHeight, dpiScale);
 
-            // 9. Draw Title Banner
             drawTitleBlock(ctx, canvasWidth, canvasHeight, pageIndex, totalPages, frame, dpiScale);
 
-            // Quality setting 0.85 for JPEG provides crystal clear vector/map detail with ~92% lower RAM footprint
             return canvas.toDataURL(format, format === 'image/jpeg' ? 0.85 : undefined);
         }
 
@@ -1614,7 +1529,6 @@
                 const labelX = item.x + bestOffset.dx;
                 const labelY = item.y + bestOffset.dy;
 
-                // Callout leader line
                 ctx.beginPath();
                 ctx.moveTo(item.x, item.y);
                 ctx.lineTo(labelX > item.x ? labelX - 6 * dpiScale : labelX + textWidth + 6 * dpiScale, labelY);
@@ -1622,7 +1536,6 @@
                 ctx.lineWidth = Math.max(2, Math.round(3 * dpiScale));
                 ctx.stroke();
 
-                // Custom dynamic background fill
                 ctx.fillStyle = hexToRgba(labelStyle.bgColor, labelStyle.bgOpacity);
                 ctx.lineWidth = Math.max(2, Math.round(3 * dpiScale));
                 ctx.strokeStyle = labelStyle.textColor;
@@ -1689,6 +1602,65 @@
                 ctx.fillStyle = '#94a3b8';
                 ctx.fillText('DOCUMENTO OFICIAL', x + logoContainerWidth / 2, y + Math.round(105 * dpiScale));
             }
+        }
+
+        function drawCompassRose(ctx, x, y, radius) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+            ctx.fill();
+            ctx.lineWidth = 5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(0, 0, radius - 14, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(0, -radius + 20);
+            ctx.lineTo(22, 0);
+            ctx.lineTo(0, -10);
+            ctx.closePath();
+            ctx.fillStyle = '#ef4444';
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(0, -radius + 20);
+            ctx.lineTo(-22, 0);
+            ctx.lineTo(0, -10);
+            ctx.closePath();
+            ctx.fillStyle = '#dc2626';
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(0, radius - 20);
+            ctx.lineTo(22, 0);
+            ctx.lineTo(0, 10);
+            ctx.closePath();
+            ctx.fillStyle = '#f8fafc';
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(0, radius - 20);
+            ctx.lineTo(-22, 0);
+            ctx.lineTo(0, 10);
+            ctx.closePath();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fill();
+
+            ctx.font = 'bold 36px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText('N', 0, -radius + 45);
+
+            ctx.restore();
         }
 
         function drawCartographicScale(ctx, canvasWidth, canvasHeight, frameWidthMeters, orientation, dpiScale = 1.0) {
@@ -1777,7 +1749,6 @@
             ctx.fillText(`Hoja ${pageIndex} de ${totalPages}  |  Capas: ${baseName}  |  Orientación: ${frame.orientation.toUpperCase()}`, margin + Math.round(35 * dpiScale), margin + Math.round(92 * dpiScale));
         }
 
-        // Ensure both legacy and current helpers exist
         async function loadAndDrawBaseTiles(ctx, bounds, canvasWidth, canvasHeight) {
             const latRad = ((bounds.getSouth() + bounds.getNorth()) / 2) * Math.PI / 180;
             const horizontalMeters = bounds.getEast() - bounds.getWest();
